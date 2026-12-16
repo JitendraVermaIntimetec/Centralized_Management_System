@@ -1,0 +1,19 @@
+{
+  "name": "centralized-management-system",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Centralized configuration sharing and audit log management for multiple applications.",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,client -c blue,green \"npm run dev -w cms-server\" \"npm run dev -w cms-client\"",
+    "dev:server": "npm run dev -w cms-server",
+    "dev:client": "npm run dev -w cms-client",
+    "build": "npm run build -w cms-server && npm run build -w cms-client"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
