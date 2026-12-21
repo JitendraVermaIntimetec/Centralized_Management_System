@@ -1,34 +1,18 @@
-import { NavLink, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
+import { RequireAuth } from './auth/RequireAuth'
+import { PortalShell } from './layout/PortalShell'
 import { DashboardPage } from './pages/DashboardPage'
+import { LoginPage } from './pages/LoginPage'
 import { ModulePage } from './pages/ModulePage'
-
-const navigation = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/applications', label: 'Applications', end: false },
-  { to: '/configurations', label: 'Configurations', end: false },
-  { to: '/audit', label: 'Audit logs', end: false },
-]
+import { SignupPage } from './pages/SignupPage'
 
 export default function App() {
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <p className="brand">CMS</p>
-        <nav aria-label="Primary">
-          {navigation.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
-      <main>
-        <Routes>
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/signup" element={<SignupPage />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<PortalShell />}>
           <Route path="/" element={<DashboardPage />} />
           <Route
             path="/applications"
@@ -60,8 +44,8 @@ export default function App() {
               />
             }
           />
-        </Routes>
-      </main>
-    </div>
+        </Route>
+      </Route>
+    </Routes>
   )
 }

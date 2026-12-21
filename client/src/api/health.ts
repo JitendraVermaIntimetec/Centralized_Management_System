@@ -1,4 +1,4 @@
-import axios from 'axios'
+import { apiClient } from './client'
 
 export type ServiceHealth = {
   status: string
@@ -7,6 +7,6 @@ export type ServiceHealth = {
 }
 
 export async function fetchServiceHealth(): Promise<ServiceHealth> {
-  const response = await axios.get<ServiceHealth>('/api/v1/health')
+  const response = await apiClient.get<ServiceHealth>('/api/v1/health')
   return response.data
 }
