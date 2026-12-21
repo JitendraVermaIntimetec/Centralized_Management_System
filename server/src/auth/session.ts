@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken'
 import type { CookieOptions, Response } from 'express'
 import { env } from '../config/env.js'
-import type { PlatformRole } from '../models/user.js'
+import { isPlatformRole, type PlatformRole } from '../models/user.js'
 
 export type SessionClaims = {
   userId: string
@@ -33,7 +33,7 @@ export function readSessionClaims(token: string): SessionClaims | null {
 
     const userId = 'userId' in payload ? payload.userId : undefined
     const role = 'role' in payload ? payload.role : undefined
-    if (typeof userId !== 'string' || role !== 'super_admin') {
+    if (typeof userId !== 'string' || !isPlatformRole(role)) {
       return null
     }
 

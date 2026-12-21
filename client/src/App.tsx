@@ -1,10 +1,12 @@
 import { Route, Routes } from 'react-router-dom'
 import { RequireAuth } from './auth/RequireAuth'
 import { PortalShell } from './layout/PortalShell'
+import { ApplicationsPage } from './pages/ApplicationsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { ModulePage } from './pages/ModulePage'
 import { SignupPage } from './pages/SignupPage'
+import { UsersPage } from './pages/UsersPage'
 
 export default function App() {
   return (
@@ -14,16 +16,8 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route element={<PortalShell />}>
           <Route path="/" element={<DashboardPage />} />
-          <Route
-            path="/applications"
-            element={
-              <ModulePage
-                phase="Phase 2"
-                title="Application registry"
-                summary="Register applications, define environments, and issue API credentials for each integration."
-              />
-            }
-          />
+          <Route path="/applications" element={<ApplicationsPage />} />
+          <Route path="/users" element={<UsersPage />} />
           <Route
             path="/configurations"
             element={

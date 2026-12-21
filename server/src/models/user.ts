@@ -1,10 +1,20 @@
 import mongoose from 'mongoose'
 
-export const platformRoles = ['super_admin'] as const
+export const applicationRoles = [
+  'application_admin',
+  'developer',
+  'auditor',
+] as const
+export const platformRoles = ['super_admin', ...applicationRoles] as const
 export const userStatuses = ['active', 'inactive'] as const
 
+export type ApplicationRole = (typeof applicationRoles)[number]
 export type PlatformRole = (typeof platformRoles)[number]
 export type UserStatus = (typeof userStatuses)[number]
+
+export function isPlatformRole(value: unknown): value is PlatformRole {
+  return platformRoles.some((role) => role === value)
+}
 
 export type PublicUser = {
   id: string
