@@ -1,0 +1,14 @@
+import bcrypt from 'bcryptjs'
+
+const passwordSaltRounds = 12
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, passwordSaltRounds)
+}
+
+export async function passwordMatches(
+  password: string,
+  passwordHash: string,
+): Promise<boolean> {
+  return bcrypt.compare(password, passwordHash)
+}
