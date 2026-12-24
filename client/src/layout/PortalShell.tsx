@@ -2,14 +2,18 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 
 const navigation = [
-  { to: '/', label: 'Overview', end: true },
-  { to: '/applications', label: 'Applications', end: false },
-  { to: '/configurations', label: 'Configurations', end: false },
-  { to: '/audit', label: 'Audit logs', end: false },
+  { to: '/', label: 'Overview', end: true, superAdminOnly: false },
+  { to: '/applications', label: 'Applications', end: false, superAdminOnly: true },
+  { to: '/users', label: 'Users', end: false, superAdminOnly: true },
+  { to: '/configurations', label: 'Configurations', end: false, superAdminOnly: false },
+  { to: '/audit', label: 'Audit logs', end: false, superAdminOnly: false },
 ]
 
 export function PortalShell() {
   const { user, logout } = useAuth()
+  const visibleNavigation = navigation.filter(
+    (item) => !item.superAdminOnly || user?.role === 'super_admin',
+  )
 
   async function handleSignOut() {
     await logout()
@@ -20,7 +24,7 @@ export function PortalShell() {
       <aside className="sidebar">
         <p className="brand">CMS</p>
         <nav aria-label="Primary">
-          {navigation.map((item) => (
+          {visibleNavigation.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}

@@ -1,6 +1,8 @@
 import { apiClient } from './client'
 
-export type PlatformRole = 'super_admin'
+export type ApplicationRole = 'application_admin' | 'developer' | 'auditor'
+
+export type PlatformRole = 'super_admin' | ApplicationRole
 
 export type SessionUser = {
   id: string
