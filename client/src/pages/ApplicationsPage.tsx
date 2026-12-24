@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   fetchApplications,
   registerApplication,
@@ -87,7 +88,8 @@ function ApplicationRegistry() {
         <p className="eyebrow">Application registry</p>
         <h1>Register applications</h1>
         <p className="lede">
-          Create an application, then use its id when you create or map a user.
+          Create an application, then open it to add environments and issue API
+          credentials.
         </p>
       </header>
 
@@ -144,6 +146,7 @@ function ApplicationRegistry() {
                   <th>Code</th>
                   <th>Application id</th>
                   <th>Status</th>
+                  <th>Manage</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,6 +158,9 @@ function ApplicationRegistry() {
                       <code>{application.id}</code>
                     </td>
                     <td>{application.status}</td>
+                    <td>
+                      <Link to={`/applications/${application.id}`}>Open</Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>
