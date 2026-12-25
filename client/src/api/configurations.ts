@@ -1,0 +1,110 @@
+import { apiClient } from './client'
+
+export const configurationDataTypes = [
+  'string',
+  'number',
+  'boolean',
+  'json',
+  'secret',
+] as const
+
+export type ConfigurationDataType = (typeof configurationDataTypes)[number]
+export type ConfigurationValue = string | number | boolean | unknown
+
+export type ConfigurationGroup = {
+  id: string
+  applicationId: string
+  name: string
+  description: string
+  status: 'active' | 'inactive'
+  createdAt: string
+}
+
+export type ManagedConfiguration = {
+  id: string
+  applicationId: string
+  environmentId: string
+  groupId: string
+  groupName: string
+  key: string
+  dataType: ConfigurationDataType
+  isSecret: boolean
+  description: string
+  status: 'active' | 'inactive'
+  value: ConfigurationValue | null
+  version: number
+  updatedAt: string
+}
+
+export async function fetchConfigurationGroups(
+  applicationId: string,
+): Promise<{ groups: ConfigurationGroup[]; canWrite: boolean }> {
+  const response = await apiClient.get<{
+    groups: ConfigurationGroup[]
+    canWrite: boolean
+  }>(`/api/v1/applications/${applicationId}/groups`)
+  return response.data
+}
+
+export async function createConfigurationGroup(
+  applicationId: string,
+  input: { name: string; description: string },
+): Promise<ConfigurationGroup> {
+  const response = await apiClient.post<{ group: ConfigurationGroup }>(
+    `/api/v1/applications/${applicationId}/groups`,
+    input,
+  )
+  return response.data.group
+}
+
+export async function fetchConfigurations(
+  applicationId: string,
+  environmentId: string,
+): Promise<{ configurations: ManagedConfiguration[]; canWrite: boolean }> {
+  const response = await apiClient.get<{
+    configurations: ManagedConfiguration[]
+    canWrite: boolean
+  }>(
+    `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
+  )
+  return response.data
+}
+
+export async function createConfiguration(
+  applicationId: string,
+  environmentId: string,
+  input: {
+    groupId: string
+    key: string
+    dataType: ConfigurationDataType
+    value: ConfigurationValue
+    description: string
+  },
+): Promise<ManagedConfiguration> {
+  const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
+    `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
+    input,
+  )
+  return response.data.configuration
+}
+
+export async function updateConfiguration(
+  configurationId: string,
+  input: { value?: ConfigurationValue; description?: string },
+): Promise<ManagedConfiguration> {
+  const response = await apiClient.put<{ configuration: ManagedConfiguration }>(
+    `/api/v1/configurations/${configurationId}`,
+    input,
+  )
+  return response.data.configuration
+}
+
+export async function updateConfigurationStatus(
+  configurationId: string,
+  status: 'active' | 'inactive',
+): Promise<ManagedConfiguration> {
+  const response = await apiClient.patch<{
+    configuration: ManagedConfiguration
+  }>(`/api/v1/configurations/${configurationId}`, { status })
+  return response.data.configuration
+}

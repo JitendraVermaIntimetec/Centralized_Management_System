@@ -4,6 +4,10 @@ import {
   findApplicationOrThrow,
   readRouteParam,
 } from '../http/applicationLookup.js'
+import {
+  listVisibleApplications,
+  loadApplicationAccess,
+} from '../http/configurationAccess.js'
 import { HttpError } from '../http/errors.js'
 import { isDuplicateKeyError } from '../http/objectId.js'
 import { requireAuth } from '../middleware/requireAuth.js'
@@ -16,8 +20,10 @@ import {
 } from '../models/application.js'
 import { Membership } from '../models/membership.js'
 import { applicationRoles, User } from '../models/user.js'
+import { applicationConfigurationsRouter } from './applicationConfigurations.js'
 import { applicationCredentialsRouter } from './applicationCredentials.js'
 import { applicationEnvironmentsRouter } from './applicationEnvironments.js'
+import { applicationGroupsRouter } from './applicationGroups.js'
 
 const registerApplicationSchema = z.object({
   appCode: z.string().trim().min(1, 'Application code is required.'),
@@ -47,11 +53,15 @@ const updateApplicationSchema = z
 
 export const applicationsRouter = Router()
 
-applicationsRouter.use(requireDatabase, requireAuth, requireSuperAdmin)
+applicationsRouter.use(requireDatabase, requireAuth)
 
-applicationsRouter.get('/', async (_request, response, next) => {
+applicationsRouter.get('/', async (request, response, next) => {
   try {
-    const applications = await Application.find().sort({ name: 1 })
+    if (!request.user) {
+      throw new HttpError(401, 'Sign in to continue.')
+    }
+
+    const applications = await listVisibleApplications(request.user)
     response.json({
       applications: applications.map(toPublicApplication),
     })
@@ -60,7 +70,7 @@ applicationsRouter.get('/', async (_request, response, next) => {
   }
 })
 
-applicationsRouter.post('/', async (request, response, next) => {
+applicationsRouter.post('/', requireSuperAdmin, async (request, response, next) => {
   try {
     const input = registerApplicationSchema.parse(request.body)
     const application = await Application.create({
@@ -82,6 +92,10 @@ applicationsRouter.post('/', async (request, response, next) => {
 })
 
 applicationsRouter.use(
+  '/:applicationId/environments/:environmentId/configurations',
+  applicationConfigurationsRouter,
+)
+applicationsRouter.use(
   '/:applicationId/environments',
   applicationEnvironmentsRouter,
 )
@@ -89,44 +103,56 @@ applicationsRouter.use(
   '/:applicationId/credentials',
   applicationCredentialsRouter,
 )
+applicationsRouter.use('/:applicationId/groups', applicationGroupsRouter)
 
 applicationsRouter.get('/:applicationId', async (request, response, next) => {
   try {
-    const application = await findApplicationOrThrow(
+    if (!request.user) {
+      throw new HttpError(401, 'Sign in to continue.')
+    }
+
+    const access = await loadApplicationAccess(
+      request.user,
       readRouteParam(request.params, 'applicationId', 'application id'),
+      'read',
     )
-    response.json({ application: toPublicApplication(application) })
+    response.json({ application: toPublicApplication(access.application) })
   } catch (error) {
     next(error)
   }
 })
 
-applicationsRouter.patch('/:applicationId', async (request, response, next) => {
-  try {
-    const application = await findApplicationOrThrow(
-      readRouteParam(request.params, 'applicationId', 'application id'),
-    )
-    const input = updateApplicationSchema.parse(request.body)
+applicationsRouter.patch(
+  '/:applicationId',
+  requireSuperAdmin,
+  async (request, response, next) => {
+    try {
+      const application = await findApplicationOrThrow(
+        readRouteParam(request.params, 'applicationId', 'application id'),
+      )
+      const input = updateApplicationSchema.parse(request.body)
 
-    if (input.name !== undefined) {
-      application.name = input.name
-    }
-    if (input.description !== undefined) {
-      application.description = input.description
-    }
-    if (input.status !== undefined) {
-      application.status = input.status
-    }
+      if (input.name !== undefined) {
+        application.name = input.name
+      }
+      if (input.description !== undefined) {
+        application.description = input.description
+      }
+      if (input.status !== undefined) {
+        application.status = input.status
+      }
 
-    await application.save()
-    response.json({ application: toPublicApplication(application) })
-  } catch (error) {
-    next(error)
-  }
-})
+      await application.save()
+      response.json({ application: toPublicApplication(application) })
+    } catch (error) {
+      next(error)
+    }
+  },
+)
 
 applicationsRouter.post(
   '/:applicationId/members',
+  requireSuperAdmin,
   async (request, response, next) => {
     try {
       const application = await findApplicationOrThrow(

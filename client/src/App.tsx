@@ -3,6 +3,7 @@ import { RequireAuth } from './auth/RequireAuth'
 import { PortalShell } from './layout/PortalShell'
 import { ApplicationDetailPage } from './pages/ApplicationDetailPage'
 import { ApplicationsPage } from './pages/ApplicationsPage'
+import { ConfigurationsPage } from './pages/ConfigurationsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
 import { ModulePage } from './pages/ModulePage'
@@ -23,16 +24,7 @@ export default function App() {
             element={<ApplicationDetailPage />}
           />
           <Route path="/users" element={<UsersPage />} />
-          <Route
-            path="/configurations"
-            element={
-              <ModulePage
-                phase="Phase 3"
-                title="Configuration management"
-                summary="Manage grouped keys by application and environment, then publish immutable versions."
-              />
-            }
-          />
+          <Route path="/configurations" element={<ConfigurationsPage />} />
           <Route
             path="/audit"
             element={
