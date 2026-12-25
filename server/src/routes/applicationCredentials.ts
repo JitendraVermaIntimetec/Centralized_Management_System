@@ -13,6 +13,7 @@ import {
   toPublicApiCredential,
   type ApiCredentialDocument,
 } from '../models/apiCredential.js'
+import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
 import { Environment } from '../models/environment.js'
 
 const issueCredentialSchema = z.object({
@@ -23,6 +24,8 @@ const issueCredentialSchema = z.object({
 })
 
 export const applicationCredentialsRouter = Router({ mergeParams: true })
+
+applicationCredentialsRouter.use(requireSuperAdmin)
 
 applicationCredentialsRouter.get('/', async (request, response, next) => {
   try {

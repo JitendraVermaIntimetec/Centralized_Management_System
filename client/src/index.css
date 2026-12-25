@@ -391,10 +391,15 @@ code {
   font: inherit;
 }
 
-.inline-form input {
+.inline-form input,
+.inline-form select,
+.table-wrap select,
+.table-wrap input,
+.table-wrap textarea {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px 12px;
+  font: inherit;
 }
 
 .inline-form button,
