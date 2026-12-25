@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import {
+  decryptConfigurationSecret,
+  encryptConfigurationSecret,
+} from '../src/auth/configurationEncryption.js'
 import { HttpError } from '../src/http/errors.js'
 import {
   toPublicConfiguration,
   type ConfigurationDocument,
 } from '../src/models/configuration.js'
+import { membershipCanWrite } from '../src/services/applicationAccess.js'
 import { assertConfigurationCanBeUpdated } from '../src/services/configurations.js'
-import { presentMachineConfigurations } from '../src/services/machineConfigurations.js'
+import {
+  machineConfigurationKey,
+  presentMachineConfigurations,
+} from '../src/services/machineConfigurations.js'
 
 describe('portal configuration presentation', () => {
   it('masks a secret value in ordinary responses', () => {
@@ -48,11 +56,30 @@ describe('configuration updates', () => {
   })
 })
 
+describe('configuration roles', () => {
+  it('allows only an application admin to write configurations', () => {
+    assert.equal(membershipCanWrite('application_admin'), true)
+    assert.equal(membershipCanWrite('developer'), false)
+    assert.equal(membershipCanWrite('auditor'), false)
+  })
+})
+
+describe('secret encryption', () => {
+  it('stores ciphertext and restores the original secret', () => {
+    const encrypted = encryptConfigurationSecret('live-secret')
+
+    assert.notEqual(encrypted, 'live-secret')
+    assert.equal(decryptConfigurationSecret(encrypted), 'live-secret')
+    assert.equal(decryptConfigurationSecret('legacy-plain'), 'legacy-plain')
+  })
+})
+
 describe('machine configuration retrieval', () => {
   it('returns empty maps instead of null when no keys exist', () => {
     const snapshot = presentMachineConfigurations(
       [{ id: 'group-1', name: 'Authentication' }],
       [],
+      0,
     )
 
     assert.deepEqual(snapshot.configurations, {})
@@ -67,22 +94,58 @@ describe('machine configuration retrieval', () => {
         {
           key: 'SUPPORT_EMAIL',
           groupId: 'group-1',
+          dataType: 'string',
           currentValue: 'help@example.com',
-          currentVersion: 2,
         },
         {
           key: 'LEGACY_KEY',
           groupId: 'inactive-group',
+          dataType: 'string',
           currentValue: 'hidden',
-          currentVersion: 9,
         },
       ],
+      4,
     )
 
     assert.deepEqual(snapshot.configurations, {
-      SUPPORT_EMAIL: 'help@example.com',
+      'Authentication.SUPPORT_EMAIL': 'help@example.com',
     })
-    assert.equal(snapshot.version, 2)
+    assert.equal(snapshot.version, 4)
+  })
+
+  it('keeps the same key from two groups without overwriting', () => {
+    const snapshot = presentMachineConfigurations(
+      [
+        { id: 'group-1', name: 'Authentication' },
+        { id: 'group-2', name: 'Billing' },
+      ],
+      [
+        {
+          key: 'API_KEY',
+          groupId: 'group-1',
+          dataType: 'string',
+          currentValue: 'auth-key',
+        },
+        {
+          key: 'API_KEY',
+          groupId: 'group-2',
+          dataType: 'string',
+          currentValue: 'billing-key',
+        },
+      ],
+      3,
+    )
+
+    assert.equal(
+      snapshot.configurations[machineConfigurationKey('Authentication', 'API_KEY')],
+      'auth-key',
+    )
+    assert.equal(
+      snapshot.configurations[machineConfigurationKey('Billing', 'API_KEY')],
+      'billing-key',
+    )
+    assert.equal(snapshot.groups.Authentication.API_KEY, 'auth-key')
+    assert.equal(snapshot.groups.Billing.API_KEY, 'billing-key')
   })
 
   it('returns secret values to an authorized application retrieval', () => {
@@ -92,13 +155,14 @@ describe('machine configuration retrieval', () => {
         {
           key: 'API_TOKEN',
           groupId: 'group-1',
+          dataType: 'secret',
           currentValue: 'live-secret',
-          currentVersion: 1,
         },
       ],
+      1,
     )
 
-    assert.equal(snapshot.configurations.API_TOKEN, 'live-secret')
+    assert.equal(snapshot.configurations['Authentication.API_TOKEN'], 'live-secret')
   })
 })
 

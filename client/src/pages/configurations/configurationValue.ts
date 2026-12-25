@@ -25,6 +25,10 @@ export function readConfigurationValue(
   }
 
   if (dataType === 'number') {
+    if (rawValue.trim() === '') {
+      throw new Error('Enter a numeric value.')
+    }
+
     const parsed = Number(rawValue)
     if (!Number.isFinite(parsed)) {
       throw new Error('Enter a numeric value.')

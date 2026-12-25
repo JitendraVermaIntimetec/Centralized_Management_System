@@ -1,11 +1,10 @@
 import type { Types } from 'mongoose'
-import type { ConfigurationValue } from '../models/configuration.js'
 import { ConfigurationVersion } from '../models/configurationVersion.js'
 
 export type ConfigurationVersionInput = {
   configurationId: Types.ObjectId | string
   version: number
-  value: ConfigurationValue
+  value: unknown
   changeReason: string
   createdBy: string
 }

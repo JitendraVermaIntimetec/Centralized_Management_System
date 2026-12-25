@@ -1,8 +1,4 @@
-import { loadApplicationAccess } from '../http/configurationAccess.js'
-import {
-  parseConfigurationKey,
-  parseConfigurationValue,
-} from '../http/configurationValue.js'
+import { storeConfigurationValue } from '../auth/configurationEncryption.js'
 import { HttpError } from '../http/errors.js'
 import { isDuplicateKeyError, isObjectId } from '../http/objectId.js'
 import {
@@ -15,11 +11,17 @@ import {
 } from '../models/configuration.js'
 import { Environment } from '../models/environment.js'
 import type { PublicUser } from '../models/user.js'
+import { loadApplicationAccess } from './applicationAccess.js'
 import {
   findActiveGroupOrThrow,
   groupNameFor,
   loadGroupNames,
 } from './configurationGroups.js'
+import {
+  normalizeChangeReason,
+  parseConfigurationKey,
+  parseConfigurationValue,
+} from './configurationValue.js'
 import { recordConfigurationVersion } from './configurationVersions.js'
 
 export type CreateConfigurationInput = {
@@ -67,6 +69,11 @@ export async function createEnvironmentConfiguration(
   const group = await findActiveGroupOrThrow(applicationId, input.groupId)
   const key = parseConfigurationKey(input.key)
   const value = parseConfigurationValue(input.dataType, input.value)
+  const storedValue = storeConfigurationValue(input.dataType, value)
+  const changeReason = normalizeChangeReason(
+    input.changeReason,
+    'Initial publish',
+  )
 
   try {
     const configuration = await Configuration.create({
@@ -78,19 +85,25 @@ export async function createEnvironmentConfiguration(
       isSecret: input.dataType === 'secret',
       description: input.description ?? '',
       status: 'active',
-      currentValue: value,
+      currentValue: storedValue,
       currentVersion: 1,
       createdBy,
     })
 
-    await recordConfigurationVersion({
-      configurationId: configuration._id,
-      version: 1,
-      value,
-      changeReason: input.changeReason ?? 'Initial publish',
-      createdBy,
-    })
+    try {
+      await recordConfigurationVersion({
+        configurationId: configuration._id,
+        version: 1,
+        value: storedValue,
+        changeReason,
+        createdBy,
+      })
+    } catch (error) {
+      await Configuration.deleteOne({ _id: configuration._id })
+      throw error
+    }
 
+    await bumpEnvironmentConfigurationRevision(String(environment._id))
     return toPublicConfiguration(configuration, group.name, false)
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -115,21 +128,23 @@ export async function updateConfigurationForUser(
     throw new HttpError(400, 'Provide a value or description to update.')
   }
 
-  if (input.description !== undefined) {
-    configuration.description = input.description
+  if (input.value === undefined) {
+    configuration.description = input.description ?? configuration.description
+    await configuration.save()
+    return presentConfiguration(configuration)
   }
 
-  if (input.value !== undefined) {
-    await publishNextConfigurationValue(
-      configuration,
-      input.value,
-      input.changeReason ?? 'Configuration updated',
-      user.id,
-    )
-  }
-
-  await configuration.save()
-  return presentConfiguration(configuration)
+  const updatedConfiguration = await publishNextConfigurationValue(
+    configuration,
+    input.value,
+    normalizeChangeReason(input.changeReason, 'Configuration updated'),
+    user.id,
+    input.description,
+  )
+  await bumpEnvironmentConfigurationRevision(
+    String(updatedConfiguration.environmentId),
+  )
+  return presentConfiguration(updatedConfiguration)
 }
 
 export async function updateConfigurationStatusForUser(
@@ -138,8 +153,14 @@ export async function updateConfigurationStatusForUser(
   status: ConfigurationStatus,
 ): Promise<PublicConfiguration> {
   const configuration = await loadWritableConfiguration(user, configurationId)
-  configuration.status = status
-  await configuration.save()
+  if (configuration.status !== status) {
+    configuration.status = status
+    await configuration.save()
+    await bumpEnvironmentConfigurationRevision(
+      String(configuration.environmentId),
+    )
+  }
+
   return presentConfiguration(configuration)
 }
 
@@ -169,18 +190,61 @@ async function publishNextConfigurationValue(
   rawValue: unknown,
   changeReason: string,
   createdBy: string,
-): Promise<void> {
+  description: string | undefined,
+): Promise<ConfigurationDocument> {
   const nextValue = parseConfigurationValue(configuration.dataType, rawValue)
-  configuration.currentValue = nextValue
-  configuration.currentVersion += 1
+  const storedValue = storeConfigurationValue(configuration.dataType, nextValue)
+  const previousVersion = configuration.currentVersion
+  const previousValue = configuration.currentValue
+  const nextVersion = previousVersion + 1
 
-  await recordConfigurationVersion({
-    configurationId: configuration._id,
-    version: configuration.currentVersion,
-    value: nextValue,
-    changeReason,
-    createdBy,
-  })
+  const updatedConfiguration = await Configuration.findOneAndUpdate(
+    {
+      _id: configuration._id,
+      currentVersion: previousVersion,
+      status: 'active',
+    },
+    {
+      $set: {
+        currentValue: storedValue,
+        currentVersion: nextVersion,
+        ...(description !== undefined ? { description } : {}),
+      },
+    },
+    { returnDocument: 'after' },
+  )
+  if (!updatedConfiguration) {
+    throw new HttpError(
+      409,
+      'This configuration changed. Reload and try again.',
+    )
+  }
+
+  try {
+    await recordConfigurationVersion({
+      configurationId: updatedConfiguration._id,
+      version: nextVersion,
+      value: storedValue,
+      changeReason,
+      createdBy,
+    })
+  } catch (error) {
+    await Configuration.updateOne(
+      {
+        _id: updatedConfiguration._id,
+        currentVersion: nextVersion,
+      },
+      {
+        $set: {
+          currentValue: previousValue,
+          currentVersion: previousVersion,
+        },
+      },
+    )
+    throw error
+  }
+
+  return updatedConfiguration
 }
 
 async function presentConfiguration(
@@ -226,4 +290,13 @@ async function findEnvironmentOrThrow(
   }
 
   return environment
+}
+
+async function bumpEnvironmentConfigurationRevision(
+  environmentId: string,
+): Promise<void> {
+  await Environment.updateOne(
+    { _id: environmentId },
+    { $inc: { configurationRevision: 1 } },
+  )
 }
