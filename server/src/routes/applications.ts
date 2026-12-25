@@ -4,12 +4,13 @@ import {
   findApplicationOrThrow,
   readRouteParam,
 } from '../http/applicationLookup.js'
+import { HttpError } from '../http/errors.js'
+import { isDuplicateKeyError } from '../http/objectId.js'
+import { requireUser } from '../http/requireUser.js'
 import {
   listVisibleApplications,
   loadApplicationAccess,
-} from '../http/configurationAccess.js'
-import { HttpError } from '../http/errors.js'
-import { isDuplicateKeyError } from '../http/objectId.js'
+} from '../services/applicationAccess.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
@@ -57,11 +58,7 @@ applicationsRouter.use(requireDatabase, requireAuth)
 
 applicationsRouter.get('/', async (request, response, next) => {
   try {
-    if (!request.user) {
-      throw new HttpError(401, 'Sign in to continue.')
-    }
-
-    const applications = await listVisibleApplications(request.user)
+    const applications = await listVisibleApplications(requireUser(request.user))
     response.json({
       applications: applications.map(toPublicApplication),
     })
@@ -107,12 +104,8 @@ applicationsRouter.use('/:applicationId/groups', applicationGroupsRouter)
 
 applicationsRouter.get('/:applicationId', async (request, response, next) => {
   try {
-    if (!request.user) {
-      throw new HttpError(401, 'Sign in to continue.')
-    }
-
     const access = await loadApplicationAccess(
-      request.user,
+      requireUser(request.user),
       readRouteParam(request.params, 'applicationId', 'application id'),
       'read',
     )

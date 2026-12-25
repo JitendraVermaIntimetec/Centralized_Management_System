@@ -1,5 +1,5 @@
-import { HttpError } from './errors.js'
-import { findApplicationOrThrow } from './applicationLookup.js'
+import { HttpError } from '../http/errors.js'
+import { findApplicationOrThrow } from '../http/applicationLookup.js'
 import { Application } from '../models/application.js'
 import { Membership } from '../models/membership.js'
 import type { PublicUser } from '../models/user.js'
@@ -41,7 +41,7 @@ export async function loadApplicationAccess(
     throw new HttpError(403, 'You do not have access to this application.')
   }
 
-  const canWrite = membership.role === 'application_admin'
+  const canWrite = membershipCanWrite(membership.role)
   if (access === 'write' && !canWrite) {
     throw new HttpError(
       403,
@@ -50,4 +50,8 @@ export async function loadApplicationAccess(
   }
 
   return { application, canWrite }
+}
+
+export function membershipCanWrite(role: string): boolean {
+  return role === 'application_admin'
 }

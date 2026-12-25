@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { HttpError } from '../src/http/errors.js'
 import {
+  normalizeChangeReason,
   parseConfigurationKey,
   parseConfigurationValue,
-} from '../src/http/configurationValue.js'
+} from '../src/services/configurationValue.js'
 
 describe('configuration validation', () => {
   it('accepts an uppercase key with underscores', () => {
@@ -29,14 +30,29 @@ describe('configuration validation', () => {
     )
   })
 
-  it('keeps the current value unchanged when a number is invalid', () => {
-    const currentValue = 12
+  it('rejects a JSON null value', () => {
+    assert.throws(
+      () => parseConfigurationValue('json', null),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 400 &&
+        error.message === 'Enter a JSON value.',
+    )
+  })
+
+  it('rejects an invalid number without changing the caller value', () => {
+    const submittedValue = '12'
 
     assert.throws(
-      () => parseConfigurationValue('number', '12'),
+      () => parseConfigurationValue('number', submittedValue),
       (error: unknown) =>
         error instanceof HttpError && error.statusCode === 400,
     )
-    assert.equal(currentValue, 12)
+    assert.equal(submittedValue, '12')
+  })
+
+  it('defaults an empty change reason', () => {
+    assert.equal(normalizeChangeReason('  ', 'Initial publish'), 'Initial publish')
+    assert.equal(normalizeChangeReason('Rotate token', 'Initial publish'), 'Rotate token')
   })
 })

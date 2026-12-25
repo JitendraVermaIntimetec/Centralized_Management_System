@@ -5,7 +5,7 @@ import {
   type ManagedConfiguration,
 } from '../../api/configurations'
 import { readApiError } from '../../api/client'
-import { ConfigurationValueField } from './ConfigurationKeyForm'
+import { ConfigurationValueField } from './ConfigurationValueField'
 import {
   formatConfigurationValue,
   readClientError,

@@ -6,7 +6,10 @@ import {
 } from '../http/applicationLookup.js'
 import { HttpError } from '../http/errors.js'
 import { isDuplicateKeyError } from '../http/objectId.js'
-import { requireApplicationAccess } from '../middleware/requireApplicationAccess.js'
+import {
+  requireApplicationAccess,
+  requireLoadedApplication,
+} from '../middleware/requireApplicationAccess.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
 import { Environment, toPublicEnvironment } from '../models/environment.js'
 
@@ -21,9 +24,7 @@ applicationEnvironmentsRouter.get(
   requireApplicationAccess('read'),
   async (request, response, next) => {
     try {
-      const application = await findApplicationOrThrow(
-        readRouteParam(request.params, 'applicationId', 'application id'),
-      )
+      const { application } = requireLoadedApplication(request)
       const environments = await Environment.find({
         applicationId: application._id,
       }).sort({ name: 1 })

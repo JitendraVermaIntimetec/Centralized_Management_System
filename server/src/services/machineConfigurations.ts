@@ -1,3 +1,4 @@
+import { revealConfigurationValue } from '../auth/configurationEncryption.js'
 import { HttpError } from '../http/errors.js'
 import type { AuthenticatedCredential } from '../middleware/requireApplicationCredential.js'
 import { Application } from '../models/application.js'
@@ -21,8 +22,8 @@ export type MachineGroupRecord = {
 export type MachineConfigurationRecord = {
   key: string
   groupId: string
+  dataType: string
   currentValue: unknown
-  currentVersion: number
 }
 
 export async function retrieveMachineConfigurations(
@@ -62,9 +63,13 @@ export async function retrieveMachineConfigurations(
       configurations.map((configuration) => ({
         key: configuration.key,
         groupId: String(configuration.groupId),
-        currentValue: configuration.currentValue,
-        currentVersion: configuration.currentVersion,
+        dataType: configuration.dataType,
+        currentValue: revealConfigurationValue(
+          configuration.dataType,
+          configuration.currentValue,
+        ),
       })),
+      environment.configurationRevision ?? 0,
     ),
   }
 }
@@ -93,10 +98,10 @@ export function assertCredentialCanReadEnvironment(
 export function presentMachineConfigurations(
   groups: MachineGroupRecord[],
   configurations: MachineConfigurationRecord[],
+  revision: number,
 ): Pick<MachineConfigurationSnapshot, 'version' | 'configurations' | 'groups'> {
   const groupedValues: Record<string, Record<string, unknown>> = {}
   const flatValues: Record<string, unknown> = {}
-  let version = 0
 
   for (const group of groups) {
     groupedValues[group.name] = {}
@@ -111,15 +116,17 @@ export function presentMachineConfigurations(
     }
 
     groupedValues[group.name][configuration.key] = configuration.currentValue
-    flatValues[configuration.key] = configuration.currentValue
-    if (configuration.currentVersion > version) {
-      version = configuration.currentVersion
-    }
+    flatValues[machineConfigurationKey(group.name, configuration.key)] =
+      configuration.currentValue
   }
 
   return {
-    version,
+    version: revision,
     configurations: flatValues,
     groups: groupedValues,
   }
+}
+
+export function machineConfigurationKey(groupName: string, key: string): string {
+  return `${groupName}.${key}`
 }

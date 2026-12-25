@@ -1,4 +1,4 @@
-import { HttpError } from './errors.js'
+import { HttpError } from '../http/errors.js'
 import type {
   ConfigurationDataType,
   ConfigurationValue,
@@ -37,6 +37,14 @@ export function parseConfigurationValue(
   return parseJsonValue(value)
 }
 
+export function normalizeChangeReason(
+  changeReason: string | undefined,
+  fallback: string,
+): string {
+  const trimmedReason = changeReason?.trim() ?? ''
+  return trimmedReason.length > 0 ? trimmedReason : fallback
+}
+
 function parseStringValue(
   value: unknown,
   dataType: 'string' | 'secret',
@@ -70,7 +78,7 @@ function parseBooleanValue(value: unknown): boolean {
 }
 
 function parseJsonValue(value: unknown): unknown {
-  if (value === undefined) {
+  if (value === undefined || value === null) {
     throw new HttpError(400, 'Enter a JSON value.')
   }
 

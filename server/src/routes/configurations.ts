@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { readRouteParam } from '../http/applicationLookup.js'
-import { HttpError } from '../http/errors.js'
+import { requireUser } from '../http/requireUser.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { configurationStatuses } from '../models/configuration.js'
@@ -54,11 +54,3 @@ configurationsRouter.patch(
     }
   },
 )
-
-function requireUser(user: Express.Request['user']) {
-  if (!user) {
-    throw new HttpError(401, 'Sign in to continue.')
-  }
-
-  return user
-}

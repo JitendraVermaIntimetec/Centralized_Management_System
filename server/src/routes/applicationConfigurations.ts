@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { readRouteParam } from '../http/applicationLookup.js'
-import { HttpError } from '../http/errors.js'
+import { requireUser } from '../http/requireUser.js'
 import {
   requireApplicationAccess,
   requireLoadedApplication,
@@ -50,10 +50,7 @@ applicationConfigurationsRouter.post(
   async (request, response, next) => {
     try {
       const { application } = requireLoadedApplication(request)
-      const createdBy = request.user?.id
-      if (!createdBy) {
-        throw new HttpError(401, 'Sign in to continue.')
-      }
+      const createdBy = requireUser(request.user).id
 
       const configuration = await createEnvironmentConfiguration(
         String(application._id),
