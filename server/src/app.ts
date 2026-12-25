@@ -7,6 +7,7 @@ import { errorHandler } from './middleware/errorHandler.js'
 import { applicationsRouter } from './routes/applications.js'
 import { authRouter } from './routes/auth.js'
 import { healthRouter } from './routes/health.js'
+import { integrationRouter } from './routes/integration.js'
 import { usersRouter } from './routes/users.js'
 
 export const app = express()
@@ -24,4 +25,5 @@ app.use('/api/v1/health', healthRouter)
 app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/applications', applicationsRouter)
 app.use('/api/v1/users', usersRouter)
+app.use('/api/v1/integration', integrationRouter)
 app.use(errorHandler)
