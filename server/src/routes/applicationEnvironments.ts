@@ -17,7 +17,7 @@ export const applicationEnvironmentsRouter = Router({ mergeParams: true })
 applicationEnvironmentsRouter.get('/', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      readRouteParam(request.params, 'applicationId'),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     const environments = await Environment.find({
       applicationId: application._id,
@@ -34,7 +34,7 @@ applicationEnvironmentsRouter.get('/', async (request, response, next) => {
 applicationEnvironmentsRouter.post('/', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      readRouteParam(request.params, 'applicationId'),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     const input = createEnvironmentSchema.parse(request.body)
     const environment = await Environment.create({

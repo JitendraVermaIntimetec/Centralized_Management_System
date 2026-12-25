@@ -14,7 +14,7 @@ export type PublicApiCredential = {
   createdAt: string
 }
 
-type ApiCredentialDocument = mongoose.Document & {
+export type ApiCredentialDocument = mongoose.Document & {
   applicationId: mongoose.Types.ObjectId
   environmentIds: mongoose.Types.ObjectId[]
   keyHash: string

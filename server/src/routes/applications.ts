@@ -1,8 +1,11 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { findApplicationOrThrow } from '../http/applicationLookup.js'
+import {
+  findApplicationOrThrow,
+  readRouteParam,
+} from '../http/applicationLookup.js'
 import { HttpError } from '../http/errors.js'
-import { isDuplicateKeyError, isObjectId } from '../http/objectId.js'
+import { isDuplicateKeyError } from '../http/objectId.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
@@ -32,7 +35,7 @@ const updateApplicationSchema = z
     name: z.string().trim().min(1, 'Application name is required.').optional(),
     description: z.string().trim().optional(),
     status: z.enum(applicationStatuses, 'Select a valid application status.').optional(),
-    appCode: z.unknown().optional(),
+    appCode: z.never('Application code cannot be changed.').optional(),
   })
   .refine(
     (input) =>
@@ -90,7 +93,7 @@ applicationsRouter.use(
 applicationsRouter.get('/:applicationId', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      String(request.params.applicationId),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     response.json({ application: toPublicApplication(application) })
   } catch (error) {
@@ -101,12 +104,9 @@ applicationsRouter.get('/:applicationId', async (request, response, next) => {
 applicationsRouter.patch('/:applicationId', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      String(request.params.applicationId),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     const input = updateApplicationSchema.parse(request.body)
-    if (input.appCode !== undefined) {
-      throw new HttpError(400, 'Application code cannot be changed.')
-    }
 
     if (input.name !== undefined) {
       application.name = input.name
@@ -129,16 +129,10 @@ applicationsRouter.post(
   '/:applicationId/members',
   async (request, response, next) => {
     try {
-      const applicationId = request.params.applicationId
-      if (!isObjectId(applicationId)) {
-        throw new HttpError(400, 'Enter a valid application id.')
-      }
-
+      const application = await findApplicationOrThrow(
+        readRouteParam(request.params, 'applicationId', 'application id'),
+      )
       const input = mapMemberSchema.parse(request.body)
-      const application = await Application.findById(applicationId)
-      if (!application) {
-        throw new HttpError(404, 'Application was not found.')
-      }
 
       const user = await User.findOne({ email: input.email.toLowerCase() })
       if (!user) {

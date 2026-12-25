@@ -11,6 +11,7 @@ import {
   ApiCredential,
   credentialScopes,
   toPublicApiCredential,
+  type ApiCredentialDocument,
 } from '../models/apiCredential.js'
 import { Environment } from '../models/environment.js'
 
@@ -26,7 +27,7 @@ export const applicationCredentialsRouter = Router({ mergeParams: true })
 applicationCredentialsRouter.get('/', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      readRouteParam(request.params, 'applicationId'),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     const credentials = await ApiCredential.find({
       applicationId: application._id,
@@ -51,7 +52,7 @@ applicationCredentialsRouter.get('/', async (request, response, next) => {
 applicationCredentialsRouter.post('/', async (request, response, next) => {
   try {
     const application = await findApplicationOrThrow(
-      readRouteParam(request.params, 'applicationId'),
+      readRouteParam(request.params, 'applicationId', 'application id'),
     )
     const input = issueCredentialSchema.parse(request.body)
     const environments = await loadApplicationEnvironments(
@@ -70,10 +71,7 @@ applicationCredentialsRouter.post('/', async (request, response, next) => {
     })
 
     response.status(201).json({
-      credential: toPublicApiCredential(
-        credential,
-        environments.map((environment) => environment.name),
-      ),
+      credential: await presentCredential(credential),
       secret,
     })
   } catch (error) {
@@ -86,29 +84,25 @@ applicationCredentialsRouter.post(
   async (request, response, next) => {
     try {
       const application = await findApplicationOrThrow(
-        readRouteParam(request.params, 'applicationId'),
+        readRouteParam(request.params, 'applicationId', 'application id'),
       )
       const credential = await findCredentialOrThrow(
         String(application._id),
-        readRouteParam(request.params, 'credentialId'),
+        readRouteParam(request.params, 'credentialId', 'credential id'),
       )
       if (credential.revokedAt) {
         throw new HttpError(409, 'A revoked credential cannot be rotated.')
+      }
+      if (credentialIsExpired(credential.expiresAt)) {
+        throw new HttpError(409, 'An expired credential cannot be rotated.')
       }
 
       const secret = createApiSecret()
       credential.keyHash = hashApiSecret(secret)
       await credential.save()
 
-      const environments = await Environment.find({
-        _id: { $in: credential.environmentIds },
-      })
-
       response.json({
-        credential: toPublicApiCredential(
-          credential,
-          environments.map((environment) => environment.name),
-        ),
+        credential: await presentCredential(credential),
         secret,
       })
     } catch (error) {
@@ -122,32 +116,36 @@ applicationCredentialsRouter.post(
   async (request, response, next) => {
     try {
       const application = await findApplicationOrThrow(
-        readRouteParam(request.params, 'applicationId'),
+        readRouteParam(request.params, 'applicationId', 'application id'),
       )
       const credential = await findCredentialOrThrow(
         String(application._id),
-        readRouteParam(request.params, 'credentialId'),
+        readRouteParam(request.params, 'credentialId', 'credential id'),
       )
       if (!credential.revokedAt) {
         credential.revokedAt = new Date()
         await credential.save()
       }
 
-      const environments = await Environment.find({
-        _id: { $in: credential.environmentIds },
-      })
-
       response.json({
-        credential: toPublicApiCredential(
-          credential,
-          environments.map((environment) => environment.name),
-        ),
+        credential: await presentCredential(credential),
       })
     } catch (error) {
       next(error)
     }
   },
 )
+
+async function presentCredential(credential: ApiCredentialDocument) {
+  const environments = await Environment.find({
+    applicationId: credential.applicationId,
+  })
+
+  return toPublicApiCredential(
+    credential,
+    environmentNamesFor(credential.environmentIds, environments),
+  )
+}
 
 async function loadApplicationEnvironments(
   applicationId: string,
@@ -202,6 +200,10 @@ function parseExpiry(expiresAt: string | undefined): Date | null {
   }
 
   return expiry
+}
+
+function credentialIsExpired(expiresAt: Date | null): boolean {
+  return expiresAt !== null && expiresAt.getTime() <= Date.now()
 }
 
 function environmentNamesFor(

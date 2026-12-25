@@ -2,7 +2,11 @@ import { HttpError } from './errors.js'
 import { isObjectId } from './objectId.js'
 import { Application } from '../models/application.js'
 
-export function readRouteParam(params: unknown, name: string): string {
+export function readRouteParam(
+  params: unknown,
+  name: string,
+  label: string,
+): string {
   if (
     typeof params === 'object' &&
     params !== null &&
@@ -12,7 +16,6 @@ export function readRouteParam(params: unknown, name: string): string {
     return (params as Record<string, string>)[name]
   }
 
-  const label = name === 'credentialId' ? 'credential id' : 'application id'
   throw new HttpError(400, `Enter a valid ${label}.`)
 }
 

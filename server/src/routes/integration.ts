@@ -19,13 +19,14 @@ integrationRouter.get(
       }
 
       const application = await Application.findById(credential.applicationId)
-      if (!application) {
+      if (!application || application.status !== 'active') {
         throw new HttpError(401, 'Application credential is invalid.')
       }
 
       const environments = await Environment.find({
         _id: { $in: credential.environmentIds },
         applicationId: application._id,
+        status: 'active',
       }).sort({ name: 1 })
 
       response.json({

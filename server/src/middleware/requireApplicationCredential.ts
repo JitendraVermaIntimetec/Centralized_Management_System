@@ -5,6 +5,7 @@ import {
   ApiCredential,
   type CredentialScope,
 } from '../models/apiCredential.js'
+import { Application } from '../models/application.js'
 
 export type AuthenticatedCredential = {
   id: string
@@ -38,6 +39,11 @@ export async function requireApplicationCredential(
       keyHash: hashApiSecret(secret),
     })
     if (!credential || credentialIsUnusable(credential.revokedAt, credential.expiresAt)) {
+      throw new HttpError(401, invalidCredentialMessage)
+    }
+
+    const application = await Application.findById(credential.applicationId)
+    if (!application || application.status !== 'active') {
       throw new HttpError(401, invalidCredentialMessage)
     }
 
