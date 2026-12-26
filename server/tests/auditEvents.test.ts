@@ -111,6 +111,29 @@ describe('audit event services', () => {
     assert.ok(result.event.receivedAt)
   })
 
+  it('stores an event that omits summary and category', async () => {
+    const event = validEvent('evt-optional')
+    const eventWithoutOptionalFields = {
+      eventId: event.eventId,
+      environment: event.environment,
+      eventTime: event.eventTime,
+      actor: event.actor,
+      action: event.action,
+      entity: event.entity,
+      changes: event.changes,
+      context: event.context,
+    }
+
+    const result = await ingestAuditEventForCredential(
+      credential,
+      eventWithoutOptionalFields,
+    )
+
+    assert.equal(result.duplicate, false)
+    assert.equal(result.event.summary, '')
+    assert.equal(result.event.category, '')
+  })
+
   it('rejects a malformed event and records the reason', async () => {
     await assert.rejects(
       () => ingestAuditEventForCredential(credential, { eventId: 'evt-bad' }),
@@ -156,6 +179,75 @@ describe('audit event services', () => {
     assert.equal(await AuditEvent.countDocuments({ eventId: 'evt-dup' }), 1)
   })
 
+  it('does not return a stored event from an environment the credential cannot access', async () => {
+    const production = await Environment.create({
+      applicationId,
+      name: 'Production',
+      status: 'active',
+    })
+    const productionCredential: AuthenticatedCredential = {
+      ...credential,
+      id: 'credential-audit-production',
+      environmentIds: [String(production._id)],
+    }
+
+    await ingestAuditEventForCredential(productionCredential, {
+      ...validEvent('evt-prod'),
+      environment: 'Production',
+      changes: {
+        email: { before: 'prod-old@example.com', after: 'prod-new@example.com' },
+      },
+    })
+
+    await assert.rejects(
+      () =>
+        ingestAuditEventForCredential(credential, {
+          ...validEvent('evt-prod'),
+          environment: 'Development',
+        }),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 409 &&
+        error.message ===
+          'This event id already exists for an environment this credential cannot access.',
+    )
+  })
+
+  it('rejects oversized fields, unbounded changes, and extra sensitive key names', async () => {
+    await assert.rejects(
+      () =>
+        ingestAuditEventForCredential(credential, {
+          ...validEvent('evt-long'),
+          eventId: 'e'.repeat(129),
+        }),
+      (error: unknown) =>
+        error instanceof HttpError && error.statusCode === 400,
+    )
+
+    await assert.rejects(
+      () =>
+        ingestAuditEventForCredential(credential, {
+          ...validEvent('evt-shape'),
+          changes: { field: 'password', before: 'x', after: 'y' },
+        }),
+      (error: unknown) =>
+        error instanceof HttpError && error.statusCode === 400,
+    )
+
+    await assert.rejects(
+      () =>
+        ingestAuditEventForCredential(credential, {
+          ...validEvent('evt-private'),
+          changes: { privateKey: { before: 'old', after: 'new' } },
+        }),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 400 &&
+        error.message ===
+          'Audit events cannot include passwords, tokens, or secret values.',
+    )
+  })
+
   it('searches by actor, action, entity, and correlation id', async () => {
     await ingestAuditEventForCredential(credential, {
       ...validEvent('evt-search'),
@@ -168,19 +260,27 @@ describe('audit event services', () => {
     const byActor = await searchAuditEventsForUser(auditor, {
       applicationId,
       actorId: 'user-search',
+      page: 1,
+      pageSize: 25,
     })
     const byAction = await searchAuditEventsForUser(admin, {
       applicationId,
       action: 'DELETE',
+      page: 1,
+      pageSize: 25,
     })
     const byEntity = await searchAuditEventsForUser(admin, {
       applicationId,
       entityType: 'INVOICE',
       entityId: 'inv-9',
+      page: 1,
+      pageSize: 25,
     })
     const byCorrelation = await searchAuditEventsForUser(admin, {
       applicationId,
       correlationId: 'corr-9',
+      page: 1,
+      pageSize: 25,
     })
 
     assert.equal(byActor.total, 1)
@@ -191,7 +291,12 @@ describe('audit event services', () => {
 
   it('hides audit events from users without application access', async () => {
     await assert.rejects(
-      () => searchAuditEventsForUser(outsider, { applicationId }),
+      () =>
+        searchAuditEventsForUser(outsider, {
+          applicationId,
+          page: 1,
+          pageSize: 25,
+        }),
       (error: unknown) =>
         error instanceof HttpError &&
         error.statusCode === 403 &&
@@ -207,7 +312,11 @@ describe('audit event services', () => {
   })
 
   it('exports permitted events as CSV and records the export', async () => {
-    const csv = await exportAuditEventsForUser(auditor, { applicationId })
+    const csv = await exportAuditEventsForUser(auditor, {
+      applicationId,
+      page: 1,
+      pageSize: 25,
+    })
 
     assert.match(csv, /^eventTime,receivedAt,application/)
     assert.match(csv, /AUDITTEST/)
@@ -221,10 +330,66 @@ describe('audit event services', () => {
     )
 
     await assert.rejects(
-      () => exportAuditEventsForUser(outsider, { applicationId }),
+      () =>
+        exportAuditEventsForUser(outsider, {
+          applicationId,
+          page: 1,
+          pageSize: 25,
+        }),
       (error: unknown) =>
         error instanceof HttpError && error.statusCode === 403,
     )
+  })
+
+  it('rejects an export that matches more than 1000 events', async () => {
+    const now = new Date()
+    await AuditEvent.insertMany(
+      Array.from({ length: 1001 }, (_, index) => ({
+        eventId: `evt-export-limit-${index}`,
+        applicationId,
+        environmentId,
+        actor: { id: 'export-limit', type: 'USER' },
+        action: 'UPDATE',
+        category: 'DATA_CHANGE',
+        entity: { type: 'CUSTOMER', id: `customer-${index}` },
+        summary: 'Export limit event',
+        changes: {},
+        context: {},
+        eventTime: now,
+        receivedAt: now,
+      })),
+    )
+
+    await assert.rejects(
+      () =>
+        exportAuditEventsForUser(auditor, {
+          applicationId,
+          actorId: 'export-limit',
+          page: 1,
+          pageSize: 25,
+        }),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 400 &&
+        error.message ===
+          'Narrow your filters to export 1000 or fewer audit events.',
+    )
+  })
+
+  it('prefixes spreadsheet formulas in CSV export cells', async () => {
+    await ingestAuditEventForCredential(credential, {
+      ...validEvent('evt-csv'),
+      summary: '=HYPERLINK("http://example.com")',
+    })
+
+    const csv = await exportAuditEventsForUser(auditor, {
+      applicationId,
+      actorId: 'user-101',
+      page: 1,
+      pageSize: 25,
+    })
+
+    assert.match(csv, /'=HYPERLINK\(""http:\/\/example.com""\)/)
   })
 })
 

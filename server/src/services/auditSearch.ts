@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { HttpError } from '../http/errors.js'
 import { isObjectId } from '../http/objectId.js'
 import { AuditEvent, type PublicAuditEvent } from '../models/auditEvent.js'
@@ -10,23 +11,32 @@ import {
 } from './applicationAccess.js'
 import { toPublicAuditEvent } from './auditPresentation.js'
 
-const defaultPageSize = 25
-const maxPageSize = 100
 export const auditExportRowLimit = 1000
 
-export type AuditSearchQuery = {
-  applicationId?: string
-  environmentId?: string
-  actorId?: string
-  action?: string
-  entityType?: string
-  entityId?: string
-  correlationId?: string
-  from?: string
-  to?: string
-  page?: number
-  pageSize?: number
-}
+export const auditSearchQuerySchema = z.object({
+  applicationId: z.string().trim().optional(),
+  environmentId: z.string().trim().optional(),
+  actorId: z.string().trim().optional(),
+  action: z.string().trim().optional(),
+  entityType: z.string().trim().optional(),
+  entityId: z.string().trim().optional(),
+  correlationId: z.string().trim().optional(),
+  from: z.string().trim().optional(),
+  to: z.string().trim().optional(),
+  page: z.coerce
+    .number()
+    .int()
+    .min(1, 'Enter a valid page number.')
+    .default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1, 'Enter a page size between 1 and 100.')
+    .max(100, 'Enter a page size between 1 and 100.')
+    .default(25),
+})
+
+export type AuditSearchQuery = z.infer<typeof auditSearchQuerySchema>
 
 export type AuditSearchResult = {
   events: PublicAuditEvent[]
@@ -39,21 +49,19 @@ export async function searchAuditEventsForUser(
   user: PublicUser,
   query: AuditSearchQuery,
 ): Promise<AuditSearchResult> {
-  const page = normalizePage(query.page)
-  const pageSize = normalizePageSize(query.pageSize)
   const filter = await auditSearchFilter(user, query)
   const [events, total] = await Promise.all([
     AuditEvent.find(filter)
       .sort({ eventTime: -1 })
-      .skip((page - 1) * pageSize)
-      .limit(pageSize),
+      .skip((query.page - 1) * query.pageSize)
+      .limit(query.pageSize),
     AuditEvent.countDocuments(filter),
   ])
 
   return {
     events: await presentAuditEvents(events),
-    page,
-    pageSize,
+    page: query.page,
+    pageSize: query.pageSize,
     total,
   }
 }
@@ -88,8 +96,15 @@ export async function exportAuditEventsForUser(
     throw new HttpError(400, 'Select an application to export audit events.')
   }
 
-  await loadApplicationAccess(user, query.applicationId, 'read')
   const filter = await auditSearchFilter(user, query)
+  const total = await AuditEvent.countDocuments(filter)
+  if (total > auditExportRowLimit) {
+    throw new HttpError(
+      400,
+      'Narrow your filters to export 1000 or fewer audit events.',
+    )
+  }
+
   const events = await AuditEvent.find(filter)
     .sort({ eventTime: -1 })
     .limit(auditExportRowLimit)
@@ -145,46 +160,22 @@ async function auditSearchFilter(user: PublicUser, query: AuditSearchQuery) {
 function eventTimeFilter(query: AuditSearchQuery) {
   const eventTime: { $gte?: Date; $lte?: Date } = {}
   if (query.from) {
-    eventTime.$gte = parseAuditDate(query.from, 'start')
+    eventTime.$gte = parseAuditDate(query.from)
   }
   if (query.to) {
-    eventTime.$lte = parseAuditDate(query.to, 'end')
+    eventTime.$lte = parseAuditDate(query.to)
   }
 
   return Object.keys(eventTime).length > 0 ? { eventTime } : {}
 }
 
-function parseAuditDate(value: string, boundary: 'start' | 'end'): Date {
+function parseAuditDate(value: string): Date {
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) {
     throw new HttpError(400, 'Enter a valid audit date.')
   }
 
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value) && boundary === 'end') {
-    parsed.setUTCHours(23, 59, 59, 999)
-  }
-
   return parsed
-}
-
-function normalizePage(page: number | undefined): number {
-  if (page === undefined) {
-    return 1
-  }
-  if (!Number.isInteger(page) || page < 1) {
-    throw new HttpError(400, 'Enter a valid page number.')
-  }
-  return page
-}
-
-function normalizePageSize(pageSize: number | undefined): number {
-  if (pageSize === undefined) {
-    return defaultPageSize
-  }
-  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > maxPageSize) {
-    throw new HttpError(400, 'Enter a page size between 1 and 100.')
-  }
-  return pageSize
 }
 
 async function presentAuditEvents(
@@ -293,8 +284,9 @@ function toAuditCsv(events: PublicAuditEvent[]): string {
 }
 
 function csvCell(value: string): string {
-  if (/[",\n]/.test(value)) {
-    return `"${value.replaceAll('"', '""')}"`
+  const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  if (/[",\n\r]/.test(sanitized)) {
+    return `"${sanitized.replaceAll('"', '""')}"`
   }
-  return value
+  return sanitized
 }

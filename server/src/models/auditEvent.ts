@@ -83,14 +83,13 @@ const auditEventSchema = new mongoose.Schema<AuditEventDocument>(
     category: {
       type: String,
       enum: [...auditCategories, ''],
-      required: true,
       default: '',
     },
     entity: {
       type: { type: String, required: true, trim: true },
       id: { type: String, required: true, trim: true },
     },
-    summary: { type: String, required: true, default: '', trim: true },
+    summary: { type: String, default: '', trim: true },
     changes: { type: mongoose.Schema.Types.Mixed, required: true, default: {} },
     context: { type: mongoose.Schema.Types.Mixed, required: true, default: {} },
     eventTime: { type: Date, required: true },
