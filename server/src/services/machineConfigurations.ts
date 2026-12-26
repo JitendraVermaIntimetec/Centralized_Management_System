@@ -63,11 +63,7 @@ export async function retrieveMachineConfigurations(
     String(application._id),
     environment.name,
   )
-  const ownRevision = environment.configurationRevision ?? 0
-  const sharedRevision = sharedSnapshots.reduce(
-    (highest, snapshot) => Math.max(highest, snapshot.revision),
-    ownRevision,
-  )
+  const revision = environment.configurationRevision ?? 0
 
   return {
     application: application.appCode,
@@ -78,7 +74,7 @@ export async function retrieveMachineConfigurations(
         name: group.name,
       })),
       revealMachineConfigurations(configurations),
-      sharedRevision,
+      revision,
     ),
     shared: sharedSnapshots.map((snapshot) => {
       const presented = presentMachineConfigurations(

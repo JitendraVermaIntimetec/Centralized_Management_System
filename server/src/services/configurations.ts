@@ -12,7 +12,10 @@ import {
 import { ConfigurationVersion } from '../models/configurationVersion.js'
 import { Environment } from '../models/environment.js'
 import type { PublicUser } from '../models/user.js'
-import { loadApplicationAccess } from './applicationAccess.js'
+import {
+  loadApplicationAccess,
+  type ApplicationAccess,
+} from './applicationAccess.js'
 import {
   findActiveGroupOrThrow,
   groupNameFor,
@@ -24,6 +27,7 @@ import {
   parseConfigurationValue,
 } from './configurationValue.js'
 import { recordConfigurationVersion } from './configurationVersions.js'
+import { bumpPublishedEnvironmentRevisions } from './environmentRevision.js'
 
 export type CreateConfigurationInput = {
   groupId: string
@@ -104,7 +108,10 @@ export async function createEnvironmentConfiguration(
       throw error
     }
 
-    await bumpEnvironmentConfigurationRevision(String(environment._id))
+    await bumpPublishedEnvironmentRevisions(
+      applicationId,
+      String(environment._id),
+    )
     return toPublicConfiguration(configuration, group.name, false)
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -143,7 +150,8 @@ export async function updateConfigurationForUser(
     user.id,
     input.description,
   )
-  await bumpEnvironmentConfigurationRevision(
+  await bumpPublishedEnvironmentRevisions(
+    String(updatedConfiguration.applicationId),
     String(updatedConfiguration.environmentId),
   )
   return presentConfiguration(updatedConfiguration)
@@ -153,11 +161,9 @@ export async function getConfigurationForUser(
   user: PublicUser,
   configurationId: string,
 ): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
-  const configuration = await loadReadableConfiguration(user, configurationId)
-  const access = await loadApplicationAccess(
+  const { configuration, access } = await loadReadableConfiguration(
     user,
-    String(configuration.applicationId),
-    'read',
+    configurationId,
   )
 
   return {
@@ -169,14 +175,17 @@ export async function getConfigurationForUser(
 export async function loadReadableConfiguration(
   user: PublicUser,
   configurationId: string,
-): Promise<ConfigurationDocument> {
+): Promise<{
+  configuration: ConfigurationDocument
+  access: ApplicationAccess
+}> {
   const configuration = await findConfigurationOrThrow(configurationId)
-  await loadApplicationAccess(
+  const access = await loadApplicationAccess(
     user,
     String(configuration.applicationId),
     'read',
   )
-  return configuration
+  return { configuration, access }
 }
 
 export async function rollbackConfigurationForUser(
@@ -209,7 +218,8 @@ export async function rollbackConfigurationForUser(
     ),
     user.id,
   )
-  await bumpEnvironmentConfigurationRevision(
+  await bumpPublishedEnvironmentRevisions(
+    String(restoredConfiguration.applicationId),
     String(restoredConfiguration.environmentId),
   )
   return presentConfiguration(restoredConfiguration)
@@ -224,7 +234,8 @@ export async function updateConfigurationStatusForUser(
   if (configuration.status !== status) {
     configuration.status = status
     await configuration.save()
-    await bumpEnvironmentConfigurationRevision(
+    await bumpPublishedEnvironmentRevisions(
+      String(configuration.applicationId),
       String(configuration.environmentId),
     )
   }
@@ -358,11 +369,3 @@ async function findEnvironmentOrThrow(
   return environment
 }
 
-async function bumpEnvironmentConfigurationRevision(
-  environmentId: string,
-): Promise<void> {
-  await Environment.updateOne(
-    { _id: environmentId },
-    { $inc: { configurationRevision: 1 } },
-  )
-}

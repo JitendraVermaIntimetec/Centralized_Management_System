@@ -261,12 +261,13 @@ describe('configuration create and update services', () => {
       q: 'Rotated search token',
     })
 
-    assert.equal(byKey.length, 1)
-    assert.equal(byKey[0]?.key, 'SEARCH_TOKEN')
-    assert.equal(byKey[0]?.value, null)
-    assert.equal(byKey[0]?.version, 2)
-    assert.equal(byReason.length, 1)
-    assert.equal(byReason[0]?.key, 'SEARCH_TOKEN')
+    assert.equal(byKey.results.length, 1)
+    assert.equal(byKey.results[0]?.key, 'SEARCH_TOKEN')
+    assert.equal(byKey.results[0]?.value, null)
+    assert.equal(byKey.results[0]?.version, 2)
+    assert.equal(byReason.results.length, 1)
+    assert.equal(byReason.results[0]?.key, 'SEARCH_TOKEN')
+    assert.equal(byReason.results[0]?.version, 2)
 
     const hiddenApplication = await Application.create({
       appCode: 'HIDDENAPP',
@@ -386,5 +387,204 @@ describe('configuration create and update services', () => {
       'development',
     )
     assert.equal(afterRevoke.length, 0)
+  })
+
+  it('bumps the target snapshot revision when shared data or grants change', async () => {
+    const sourceKey = await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'SHARED_REVISION',
+        dataType: 'string',
+        value: 'one',
+      },
+    )
+    const targetApplication = await Application.create({
+      appCode: 'REVTARGET',
+      name: 'Revision Target',
+      description: 'Tracks shared snapshot versions',
+      status: 'active',
+      createdBy: admin.id,
+    })
+    const targetEnvironment = await Environment.create({
+      applicationId: targetApplication._id,
+      name: 'development',
+      status: 'active',
+      configurationRevision: 10,
+    })
+
+    const grant = await createShareGrantForUser(admin, applicationId, {
+      targetApplicationId: String(targetApplication._id),
+      environmentId,
+      configurationIds: [sourceKey.id],
+    })
+    const afterGrant = await Environment.findById(targetEnvironment._id)
+    assert.equal(afterGrant?.configurationRevision, 11)
+
+    await updateConfigurationForUser(admin, sourceKey.id, { value: 'two' })
+    const afterPublish = await Environment.findById(targetEnvironment._id)
+    assert.equal(afterPublish?.configurationRevision, 12)
+
+    await updateShareGrantStatusForUser(
+      admin,
+      applicationId,
+      grant.id,
+      'inactive',
+    )
+    const afterRevoke = await Environment.findById(targetEnvironment._id)
+    assert.equal(afterRevoke?.configurationRevision, 13)
+  })
+
+  it('rejects reactivating a grant that duplicates an active grant', async () => {
+    const sourceKey = await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'GRANT_SCOPE',
+        dataType: 'string',
+        value: 'shared',
+      },
+    )
+    const targetApplication = await Application.create({
+      appCode: 'GRANTTARGET',
+      name: 'Grant Target',
+      description: 'Receives one active grant',
+      status: 'active',
+      createdBy: admin.id,
+    })
+    await Environment.create({
+      applicationId: targetApplication._id,
+      name: 'development',
+      status: 'active',
+    })
+
+    const firstGrant = await createShareGrantForUser(admin, applicationId, {
+      targetApplicationId: String(targetApplication._id),
+      environmentId,
+      configurationIds: [sourceKey.id],
+    })
+    await updateShareGrantStatusForUser(
+      admin,
+      applicationId,
+      firstGrant.id,
+      'inactive',
+    )
+    await createShareGrantForUser(admin, applicationId, {
+      targetApplicationId: String(targetApplication._id),
+      environmentId,
+      configurationIds: [sourceKey.id],
+    })
+
+    await assert.rejects(
+      () =>
+        updateShareGrantStatusForUser(
+          admin,
+          applicationId,
+          firstGrant.id,
+          'active',
+        ),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 409 &&
+        error.message === 'This share grant already exists.',
+    )
+  })
+
+  it('keeps secret keys out of group share grants', async () => {
+    await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'GROUP_PUBLIC',
+        dataType: 'string',
+        value: 'visible',
+      },
+    )
+    await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'GROUP_SECRET',
+        dataType: 'secret',
+        value: 'hidden',
+      },
+    )
+    const targetApplication = await Application.create({
+      appCode: 'GROUPTARGET',
+      name: 'Group Target',
+      description: 'Receives a group grant',
+      status: 'active',
+      createdBy: admin.id,
+    })
+    await Environment.create({
+      applicationId: targetApplication._id,
+      name: 'development',
+      status: 'active',
+    })
+
+    await createShareGrantForUser(admin, applicationId, {
+      targetApplicationId: String(targetApplication._id),
+      environmentId,
+      groupId,
+    })
+    const shared = await loadSharedMachineConfigurations(
+      String(targetApplication._id),
+      'development',
+    )
+    const sharedKeys = shared[0]?.configurations.map(
+      (configuration) => configuration.key,
+    )
+
+    assert.equal(sharedKeys?.includes('GROUP_PUBLIC'), true)
+    assert.equal(sharedKeys?.includes('GROUP_SECRET'), false)
+  })
+
+  it('returns the matching history version and keeps the newest results', async () => {
+    const older = await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'OLDER_KEY',
+        dataType: 'string',
+        value: 'old',
+      },
+    )
+    const newer = await createEnvironmentConfiguration(
+      applicationId,
+      environmentId,
+      admin.id,
+      {
+        groupId,
+        key: 'NEWER_KEY',
+        dataType: 'string',
+        value: 'new',
+      },
+    )
+    await updateConfigurationForUser(admin, older.id, {
+      value: 'old-updated',
+      changeReason: 'March update',
+    })
+
+    const search = await searchConfigurationHistoryForUser(admin, {
+      applicationId,
+      q: 'KEY',
+    })
+    assert.equal(search.results[0]?.key, 'OLDER_KEY')
+    assert.equal(search.results[0]?.version, 2)
+    assert.equal(search.results[0]?.value, 'old-updated')
+    assert.equal(
+      search.results.some((result) => result.key === newer.key),
+      true,
+    )
   })
 })

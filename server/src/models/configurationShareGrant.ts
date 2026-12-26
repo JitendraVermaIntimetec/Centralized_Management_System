@@ -24,6 +24,7 @@ export type ConfigurationShareGrantDocument = mongoose.Document & {
   environmentId: mongoose.Types.ObjectId
   groupId: mongoose.Types.ObjectId | null
   configurationIds: mongoose.Types.ObjectId[]
+  scopeKey: string
   grantedBy: mongoose.Types.ObjectId
   status: ShareGrantStatus
   createdAt: Date
@@ -58,6 +59,10 @@ const configurationShareGrantSchema =
           ref: 'Configuration',
         },
       ],
+      scopeKey: {
+        type: String,
+        required: true,
+      },
       grantedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User',
@@ -73,15 +78,42 @@ const configurationShareGrantSchema =
     { timestamps: { createdAt: true, updatedAt: false } },
   )
 
+configurationShareGrantSchema.pre('validate', function setScopeKey() {
+  this.scopeKey = grantScopeKey(this.groupId, this.configurationIds)
+})
+
 configurationShareGrantSchema.index({
   sourceApplicationId: 1,
   targetApplicationId: 1,
   environmentId: 1,
 })
 configurationShareGrantSchema.index({ targetApplicationId: 1, status: 1 })
+configurationShareGrantSchema.index(
+  {
+    sourceApplicationId: 1,
+    targetApplicationId: 1,
+    environmentId: 1,
+    scopeKey: 1,
+  },
+  {
+    unique: true,
+    partialFilterExpression: { status: 'active' },
+  },
+)
 
 export const ConfigurationShareGrant =
   mongoose.model<ConfigurationShareGrantDocument>(
     'ConfigurationShareGrant',
     configurationShareGrantSchema,
   )
+
+export function grantScopeKey(
+  groupId: unknown,
+  configurationIds: unknown[],
+): string {
+  if (groupId) {
+    return `group:${String(groupId)}`
+  }
+
+  return `keys:${configurationIds.map((id) => String(id)).sort().join(',')}`
+}
