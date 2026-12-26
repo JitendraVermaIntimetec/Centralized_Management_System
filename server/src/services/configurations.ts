@@ -9,9 +9,13 @@ import {
   type ConfigurationStatus,
   type PublicConfiguration,
 } from '../models/configuration.js'
+import { ConfigurationVersion } from '../models/configurationVersion.js'
 import { Environment } from '../models/environment.js'
 import type { PublicUser } from '../models/user.js'
-import { loadApplicationAccess } from './applicationAccess.js'
+import {
+  loadApplicationAccess,
+  type ApplicationAccess,
+} from './applicationAccess.js'
 import {
   findActiveGroupOrThrow,
   groupNameFor,
@@ -23,6 +27,7 @@ import {
   parseConfigurationValue,
 } from './configurationValue.js'
 import { recordConfigurationVersion } from './configurationVersions.js'
+import { bumpPublishedEnvironmentRevisions } from './environmentRevision.js'
 
 export type CreateConfigurationInput = {
   groupId: string
@@ -103,7 +108,10 @@ export async function createEnvironmentConfiguration(
       throw error
     }
 
-    await bumpEnvironmentConfigurationRevision(String(environment._id))
+    await bumpPublishedEnvironmentRevisions(
+      applicationId,
+      String(environment._id),
+    )
     return toPublicConfiguration(configuration, group.name, false)
   } catch (error) {
     if (isDuplicateKeyError(error)) {
@@ -134,17 +142,87 @@ export async function updateConfigurationForUser(
     return presentConfiguration(configuration)
   }
 
-  const updatedConfiguration = await publishNextConfigurationValue(
+  const nextValue = parseConfigurationValue(configuration.dataType, input.value)
+  const updatedConfiguration = await publishStoredConfigurationValue(
     configuration,
-    input.value,
+    storeConfigurationValue(configuration.dataType, nextValue),
     normalizeChangeReason(input.changeReason, 'Configuration updated'),
     user.id,
     input.description,
   )
-  await bumpEnvironmentConfigurationRevision(
+  await bumpPublishedEnvironmentRevisions(
+    String(updatedConfiguration.applicationId),
     String(updatedConfiguration.environmentId),
   )
   return presentConfiguration(updatedConfiguration)
+}
+
+export async function getConfigurationForUser(
+  user: PublicUser,
+  configurationId: string,
+): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
+  const { configuration, access } = await loadReadableConfiguration(
+    user,
+    configurationId,
+  )
+
+  return {
+    configuration: await presentConfiguration(configuration),
+    canWrite: access.canWrite,
+  }
+}
+
+export async function loadReadableConfiguration(
+  user: PublicUser,
+  configurationId: string,
+): Promise<{
+  configuration: ConfigurationDocument
+  access: ApplicationAccess
+}> {
+  const configuration = await findConfigurationOrThrow(configurationId)
+  const access = await loadApplicationAccess(
+    user,
+    String(configuration.applicationId),
+    'read',
+  )
+  return { configuration, access }
+}
+
+export async function rollbackConfigurationForUser(
+  user: PublicUser,
+  configurationId: string,
+  versionNumber: number,
+  changeReason: string | undefined,
+): Promise<PublicConfiguration> {
+  const configuration = await loadWritableConfiguration(user, configurationId)
+  assertConfigurationCanBeUpdated(configuration.status)
+
+  if (versionNumber === configuration.currentVersion) {
+    throw new HttpError(409, 'This version is already current.')
+  }
+
+  const historicalVersion = await ConfigurationVersion.findOne({
+    configurationId: configuration._id,
+    version: versionNumber,
+  })
+  if (!historicalVersion) {
+    throw new HttpError(404, 'Configuration version was not found.')
+  }
+
+  const restoredConfiguration = await publishStoredConfigurationValue(
+    configuration,
+    historicalVersion.value,
+    normalizeChangeReason(
+      changeReason,
+      `Rolled back to version ${versionNumber}`,
+    ),
+    user.id,
+  )
+  await bumpPublishedEnvironmentRevisions(
+    String(restoredConfiguration.applicationId),
+    String(restoredConfiguration.environmentId),
+  )
+  return presentConfiguration(restoredConfiguration)
 }
 
 export async function updateConfigurationStatusForUser(
@@ -156,7 +234,8 @@ export async function updateConfigurationStatusForUser(
   if (configuration.status !== status) {
     configuration.status = status
     await configuration.save()
-    await bumpEnvironmentConfigurationRevision(
+    await bumpPublishedEnvironmentRevisions(
+      String(configuration.applicationId),
       String(configuration.environmentId),
     )
   }
@@ -185,15 +264,13 @@ async function loadWritableConfiguration(
   return configuration
 }
 
-async function publishNextConfigurationValue(
+async function publishStoredConfigurationValue(
   configuration: ConfigurationDocument,
-  rawValue: unknown,
+  storedValue: unknown,
   changeReason: string,
   createdBy: string,
-  description: string | undefined,
+  description?: string,
 ): Promise<ConfigurationDocument> {
-  const nextValue = parseConfigurationValue(configuration.dataType, rawValue)
-  const storedValue = storeConfigurationValue(configuration.dataType, nextValue)
   const previousVersion = configuration.currentVersion
   const previousValue = configuration.currentValue
   const nextVersion = previousVersion + 1
@@ -292,11 +369,3 @@ async function findEnvironmentOrThrow(
   return environment
 }
 
-async function bumpEnvironmentConfigurationRevision(
-  environmentId: string,
-): Promise<void> {
-  await Environment.updateOne(
-    { _id: environmentId },
-    { $inc: { configurationRevision: 1 } },
-  )
-}

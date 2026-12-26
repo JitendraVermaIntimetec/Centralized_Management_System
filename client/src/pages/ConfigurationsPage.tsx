@@ -1,11 +1,17 @@
+import { useSearchParams } from 'react-router-dom'
 import { ConfigurationGroupForm } from './configurations/ConfigurationGroupForm'
 import { ConfigurationKeyForm } from './configurations/ConfigurationKeyForm'
 import { ConfigurationScopeForm } from './configurations/ConfigurationScopeForm'
+import { ConfigurationShareForm } from './configurations/ConfigurationShareForm'
 import { ConfigurationTable } from './configurations/ConfigurationTable'
 import { useConfigurationScope } from './configurations/useConfigurationScope'
 
 export function ConfigurationsPage() {
-  const scope = useConfigurationScope()
+  const [searchParams] = useSearchParams()
+  const scope = useConfigurationScope({
+    applicationId: searchParams.get('applicationId') ?? '',
+    environmentId: searchParams.get('environmentId') ?? '',
+  })
 
   if (scope.isLoading) {
     return (
@@ -18,12 +24,12 @@ export function ConfigurationsPage() {
   return (
     <section className="page page-wide">
       <header className="page-header">
-        <p className="eyebrow">Phase 3</p>
+        <p className="eyebrow">Phase 4</p>
         <h1>Configuration management</h1>
         <p className="lede">
           Create groups and typed keys for one application and environment.
-          Published values can be retrieved by that application with a scoped
-          credential.
+          Open a key to review version history, and grant selected keys to
+          another application.
         </p>
       </header>
 
@@ -80,6 +86,17 @@ export function ConfigurationsPage() {
                 onUpdated={scope.replaceConfiguration}
               />
             </section>
+          ) : null}
+
+          {scope.applicationId && scope.environmentId ? (
+            <ConfigurationShareForm
+              key={`${scope.applicationId}:${scope.environmentId}:share`}
+              applicationId={scope.applicationId}
+              environmentId={scope.environmentId}
+              groups={scope.groups}
+              configurations={scope.configurations}
+              canWrite={scope.canWrite}
+            />
           ) : null}
         </>
       )}
