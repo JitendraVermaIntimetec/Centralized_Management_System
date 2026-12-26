@@ -12,3 +12,6 @@ coverage/
 !.vscode/extensions.json
 *.tsbuildinfo
 client/node_modules/.tmp/
+.cursor/
+.cursor.*
+
