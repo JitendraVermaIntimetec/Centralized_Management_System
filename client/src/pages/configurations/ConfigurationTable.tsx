@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   updateConfiguration,
   updateConfigurationStatus,
@@ -77,6 +78,7 @@ export function ConfigurationTable({
               <th>Value</th>
               <th>Version</th>
               <th>Status</th>
+              <th>History</th>
               {canWrite ? <th>Actions</th> : null}
             </tr>
           </thead>
@@ -107,6 +109,11 @@ export function ConfigurationTable({
                   </td>
                   <td>{configuration.version}</td>
                   <td>{configuration.status}</td>
+                  <td>
+                    <Link to={`/configurations/${configuration.id}/history`}>
+                      History
+                    </Link>
+                  </td>
                   {canWrite ? (
                     <td className="table-actions">
                       {isEditing ? (

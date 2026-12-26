@@ -1,17 +1,21 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useState } from 'react'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 
-const navigation = [
+const leadingNavigation = [
   { to: '/', label: 'Overview', end: true, superAdminOnly: false },
   { to: '/applications', label: 'Applications', end: false, superAdminOnly: true },
   { to: '/users', label: 'Users', end: false, superAdminOnly: true },
-  { to: '/configurations', label: 'Configurations', end: false, superAdminOnly: false },
-  { to: '/audit', label: 'Audit logs', end: false, superAdminOnly: false },
 ]
 
 export function PortalShell() {
   const { user, logout } = useAuth()
-  const visibleNavigation = navigation.filter(
+  const location = useLocation()
+  const isConfigurationsSection = location.pathname.startsWith('/configurations')
+  const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(
+    isConfigurationsSection,
+  )
+  const visibleLeadingNavigation = leadingNavigation.filter(
     (item) => !item.superAdminOnly || user?.role === 'super_admin',
   )
 
@@ -24,7 +28,7 @@ export function PortalShell() {
       <aside className="sidebar">
         <p className="brand">CMS</p>
         <nav aria-label="Primary">
-          {visibleNavigation.map((item) => (
+          {visibleLeadingNavigation.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -34,6 +38,59 @@ export function PortalShell() {
               {item.label}
             </NavLink>
           ))}
+
+          <div className="nav-group">
+            <button
+              type="button"
+              className={
+                isConfigurationsSection
+                  ? 'nav-link nav-dropdown active'
+                  : 'nav-link nav-dropdown'
+              }
+              aria-expanded={isHistoryMenuOpen}
+              onClick={() => setIsHistoryMenuOpen((current) => !current)}
+            >
+              <span>Configurations</span>
+              <span
+                className={
+                  isHistoryMenuOpen
+                    ? 'nav-dropdown-arrow open'
+                    : 'nav-dropdown-arrow'
+                }
+                aria-hidden="true"
+              />
+            </button>
+            {isHistoryMenuOpen ? (
+              <div className="nav-submenu">
+                <NavLink
+                  to="/configurations"
+                  end
+                  className={({ isActive }) =>
+                    isActive ? 'nav-link active' : 'nav-link'
+                  }
+                >
+                  Keys
+                </NavLink>
+                <NavLink
+                  to="/configurations/history"
+                  className={({ isActive }) =>
+                    isActive || location.pathname.endsWith('/history')
+                      ? 'nav-link active'
+                      : 'nav-link'
+                  }
+                >
+                  History
+                </NavLink>
+              </div>
+            ) : null}
+          </div>
+
+          <NavLink
+            to="/audit"
+            className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
+          >
+            Audit logs
+          </NavLink>
         </nav>
         <div className="session-panel">
           <p className="session-name">{user?.name}</p>

@@ -25,6 +25,7 @@ import { applicationConfigurationsRouter } from './applicationConfigurations.js'
 import { applicationCredentialsRouter } from './applicationCredentials.js'
 import { applicationEnvironmentsRouter } from './applicationEnvironments.js'
 import { applicationGroupsRouter } from './applicationGroups.js'
+import { applicationShareGrantsRouter } from './applicationShareGrants.js'
 
 const registerApplicationSchema = z.object({
   appCode: z.string().trim().min(1, 'Application code is required.'),
@@ -101,6 +102,10 @@ applicationsRouter.use(
   applicationCredentialsRouter,
 )
 applicationsRouter.use('/:applicationId/groups', applicationGroupsRouter)
+applicationsRouter.use(
+  '/:applicationId/share-grants',
+  applicationShareGrantsRouter,
+)
 
 applicationsRouter.get('/:applicationId', async (request, response, next) => {
   try {
