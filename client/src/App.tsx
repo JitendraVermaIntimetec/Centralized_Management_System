@@ -3,6 +3,8 @@ import { RequireAuth } from './auth/RequireAuth'
 import { PortalShell } from './layout/PortalShell'
 import { ApplicationDetailPage } from './pages/ApplicationDetailPage'
 import { ApplicationsPage } from './pages/ApplicationsPage'
+import { ConfigurationHistoryPage } from './pages/ConfigurationHistoryPage'
+import { ConfigurationHistorySearchPage } from './pages/ConfigurationHistorySearchPage'
 import { ConfigurationsPage } from './pages/ConfigurationsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
@@ -25,6 +27,14 @@ export default function App() {
           />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/configurations" element={<ConfigurationsPage />} />
+          <Route
+            path="/configurations/history"
+            element={<ConfigurationHistorySearchPage />}
+          />
+          <Route
+            path="/configurations/:configurationId/history"
+            element={<ConfigurationHistoryPage />}
+          />
           <Route
             path="/audit"
             element={

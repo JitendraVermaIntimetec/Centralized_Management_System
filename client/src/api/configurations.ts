@@ -88,6 +88,16 @@ export async function createConfiguration(
   return response.data.configuration
 }
 
+export async function fetchConfiguration(
+  configurationId: string,
+): Promise<{ configuration: ManagedConfiguration; canWrite: boolean }> {
+  const response = await apiClient.get<{
+    configuration: ManagedConfiguration
+    canWrite: boolean
+  }>(`/api/v1/configurations/${configurationId}`)
+  return response.data
+}
+
 export async function updateConfiguration(
   configurationId: string,
   input: { value?: ConfigurationValue; description?: string },
@@ -95,6 +105,68 @@ export async function updateConfiguration(
   const response = await apiClient.put<{ configuration: ManagedConfiguration }>(
     `/api/v1/configurations/${configurationId}`,
     input,
+  )
+  return response.data.configuration
+}
+
+export type ConfigurationVersion = {
+  id: string
+  configurationId: string
+  version: number
+  value: ConfigurationValue | null
+  changeReason: string
+  createdBy: string
+  createdByName: string
+  createdAt: string
+}
+
+export type ConfigurationHistorySearchResult = {
+  id: string
+  applicationId: string
+  applicationName: string
+  environmentId: string
+  environmentName: string
+  groupId: string
+  groupName: string
+  key: string
+  dataType: ConfigurationDataType
+  isSecret: boolean
+  status: 'active' | 'inactive'
+  value: ConfigurationValue | null
+  version: number
+  createdAt: string
+}
+
+export async function searchConfigurationHistory(query: {
+  applicationId: string
+  environmentId?: string
+  groupId?: string
+  q?: string
+  from?: string
+  to?: string
+}): Promise<ConfigurationHistorySearchResult[]> {
+  const response = await apiClient.get<{
+    results: ConfigurationHistorySearchResult[]
+  }>('/api/v1/configurations/history', { params: query })
+  return response.data.results
+}
+
+export async function fetchConfigurationVersions(
+  configurationId: string,
+): Promise<ConfigurationVersion[]> {
+  const response = await apiClient.get<{ versions: ConfigurationVersion[] }>(
+    `/api/v1/configurations/${configurationId}/versions`,
+  )
+  return response.data.versions
+}
+
+export async function rollbackConfiguration(
+  configurationId: string,
+  version: number,
+): Promise<ManagedConfiguration> {
+  const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
+    `/api/v1/configurations/${configurationId}/rollback`,
+    { version },
   )
   return response.data.configuration
 }

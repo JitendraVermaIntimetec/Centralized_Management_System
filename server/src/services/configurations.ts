@@ -9,6 +9,7 @@ import {
   type ConfigurationStatus,
   type PublicConfiguration,
 } from '../models/configuration.js'
+import { ConfigurationVersion } from '../models/configurationVersion.js'
 import { Environment } from '../models/environment.js'
 import type { PublicUser } from '../models/user.js'
 import { loadApplicationAccess } from './applicationAccess.js'
@@ -134,9 +135,10 @@ export async function updateConfigurationForUser(
     return presentConfiguration(configuration)
   }
 
-  const updatedConfiguration = await publishNextConfigurationValue(
+  const nextValue = parseConfigurationValue(configuration.dataType, input.value)
+  const updatedConfiguration = await publishStoredConfigurationValue(
     configuration,
-    input.value,
+    storeConfigurationValue(configuration.dataType, nextValue),
     normalizeChangeReason(input.changeReason, 'Configuration updated'),
     user.id,
     input.description,
@@ -145,6 +147,72 @@ export async function updateConfigurationForUser(
     String(updatedConfiguration.environmentId),
   )
   return presentConfiguration(updatedConfiguration)
+}
+
+export async function getConfigurationForUser(
+  user: PublicUser,
+  configurationId: string,
+): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
+  const configuration = await loadReadableConfiguration(user, configurationId)
+  const access = await loadApplicationAccess(
+    user,
+    String(configuration.applicationId),
+    'read',
+  )
+
+  return {
+    configuration: await presentConfiguration(configuration),
+    canWrite: access.canWrite,
+  }
+}
+
+export async function loadReadableConfiguration(
+  user: PublicUser,
+  configurationId: string,
+): Promise<ConfigurationDocument> {
+  const configuration = await findConfigurationOrThrow(configurationId)
+  await loadApplicationAccess(
+    user,
+    String(configuration.applicationId),
+    'read',
+  )
+  return configuration
+}
+
+export async function rollbackConfigurationForUser(
+  user: PublicUser,
+  configurationId: string,
+  versionNumber: number,
+  changeReason: string | undefined,
+): Promise<PublicConfiguration> {
+  const configuration = await loadWritableConfiguration(user, configurationId)
+  assertConfigurationCanBeUpdated(configuration.status)
+
+  if (versionNumber === configuration.currentVersion) {
+    throw new HttpError(409, 'This version is already current.')
+  }
+
+  const historicalVersion = await ConfigurationVersion.findOne({
+    configurationId: configuration._id,
+    version: versionNumber,
+  })
+  if (!historicalVersion) {
+    throw new HttpError(404, 'Configuration version was not found.')
+  }
+
+  const restoredConfiguration = await publishStoredConfigurationValue(
+    configuration,
+    historicalVersion.value,
+    normalizeChangeReason(
+      changeReason,
+      `Rolled back to version ${versionNumber}`,
+    ),
+    user.id,
+  )
+  await bumpEnvironmentConfigurationRevision(
+    String(restoredConfiguration.environmentId),
+  )
+  return presentConfiguration(restoredConfiguration)
 }
 
 export async function updateConfigurationStatusForUser(
@@ -185,15 +253,13 @@ async function loadWritableConfiguration(
   return configuration
 }
 
-async function publishNextConfigurationValue(
+async function publishStoredConfigurationValue(
   configuration: ConfigurationDocument,
-  rawValue: unknown,
+  storedValue: unknown,
   changeReason: string,
   createdBy: string,
-  description: string | undefined,
+  description?: string,
 ): Promise<ConfigurationDocument> {
-  const nextValue = parseConfigurationValue(configuration.dataType, rawValue)
-  const storedValue = storeConfigurationValue(configuration.dataType, nextValue)
   const previousVersion = configuration.currentVersion
   const previousValue = configuration.currentValue
   const nextVersion = previousVersion + 1
