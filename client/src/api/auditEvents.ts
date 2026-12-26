@@ -1,3 +1,4 @@
+import axios from 'axios'
 import { apiClient } from './client'
 
 export type AuditActor = {
@@ -56,6 +57,18 @@ export type AuditSearchResult = {
   total: number
 }
 
+export function localAuditDayBound(
+  date: string,
+  bound: 'start' | 'end',
+): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const localDate =
+    bound === 'start'
+      ? new Date(year, month - 1, day, 0, 0, 0, 0)
+      : new Date(year, month - 1, day, 23, 59, 59, 999)
+  return localDate.toISOString()
+}
+
 export async function searchAuditEvents(
   query: AuditSearchQuery,
 ): Promise<AuditSearchResult> {
@@ -73,9 +86,27 @@ export async function fetchAuditEvent(auditEventId: string): Promise<AuditEvent>
 }
 
 export async function exportAuditEvents(query: AuditSearchQuery): Promise<Blob> {
-  const response = await apiClient.get<Blob>('/api/v1/audit-events/export', {
-    params: query,
-    responseType: 'blob',
-  })
-  return response.data
+  try {
+    const response = await apiClient.get<Blob>('/api/v1/audit-events/export', {
+      params: query,
+      responseType: 'blob',
+    })
+    return response.data
+  } catch (error) {
+    await replaceBlobErrorBody(error)
+    throw error
+  }
+}
+
+async function replaceBlobErrorBody(error: unknown): Promise<void> {
+  if (!axios.isAxiosError(error) || !(error.response?.data instanceof Blob)) {
+    return
+  }
+
+  const text = await error.response.data.text()
+  try {
+    error.response.data = JSON.parse(text) as unknown
+  } catch {
+    error.response.data = { error: { message: text } }
+  }
 }

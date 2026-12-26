@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { z } from 'zod'
+import { rateLimit } from 'express-rate-limit'
 import { HttpError } from '../http/errors.js'
 import { requireUser } from '../http/requireUser.js'
 import { requireApplicationCredential } from '../middleware/requireApplicationCredential.js'
@@ -8,29 +8,25 @@ import { requireCredentialScope } from '../middleware/requireCredentialScope.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { ingestAuditEventForCredential } from '../services/auditIngestion.js'
 import {
+  auditSearchQuerySchema,
   exportAuditEventsForUser,
   getAuditEventForUser,
   searchAuditEventsForUser,
 } from '../services/auditSearch.js'
 
-const auditSearchQuerySchema = z.object({
-  applicationId: z.string().trim().optional(),
-  environmentId: z.string().trim().optional(),
-  actorId: z.string().trim().optional(),
-  action: z.string().trim().optional(),
-  entityType: z.string().trim().optional(),
-  entityId: z.string().trim().optional(),
-  correlationId: z.string().trim().optional(),
-  from: z.string().trim().optional(),
-  to: z.string().trim().optional(),
-  page: z.coerce.number().int().optional(),
-  pageSize: z.coerce.number().int().optional(),
+const auditIngestRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: { message: 'Too many audit events. Try again later.' } },
 })
 
 export const auditEventsRouter = Router()
 
 auditEventsRouter.post(
   '/',
+  auditIngestRateLimit,
   requireDatabase,
   requireApplicationCredential,
   requireCredentialScope('audit:write'),

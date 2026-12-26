@@ -13,31 +13,91 @@ import { Application } from '../models/application.js'
 import { Environment } from '../models/environment.js'
 import { toPublicAuditEvent } from './auditPresentation.js'
 
+const maxChangesBytes = 16_384
+const maxChangeFields = 50
+
+// Field names are checked. Values in summary or change payloads are not scanned.
 const sensitiveFieldPattern =
-  /(password|passwd|secret|token|authorization|api[_-]?key|credential)/i
+  /(password|passwd|pwd|secret|token|authorization|api[_-]?key|private[_-]?key|credential|cookie)/i
+
+const auditChangeSchema = z
+  .object({
+    before: z.unknown().optional(),
+    after: z.unknown().optional(),
+  })
+  .strict()
 
 const auditEventInputSchema = z
   .object({
-    eventId: z.string().trim().min(1, 'Event id is required.'),
-    environment: z.string().trim().min(1, 'Environment is required.'),
+    eventId: z
+      .string()
+      .trim()
+      .min(1, 'Event id is required.')
+      .max(128, 'Event id must be 128 characters or fewer.'),
+    environment: z
+      .string()
+      .trim()
+      .min(1, 'Environment is required.')
+      .max(80, 'Environment must be 80 characters or fewer.'),
     eventTime: z.string().datetime('Enter a valid event time.'),
     actor: z.object({
-      id: z.string().trim().min(1, 'Actor id is required.'),
+      id: z
+        .string()
+        .trim()
+        .min(1, 'Actor id is required.')
+        .max(128, 'Actor id must be 128 characters or fewer.'),
       type: z.enum(auditActorTypes, 'Select a valid actor type.'),
     }),
-    action: z.string().trim().min(1, 'Action is required.'),
+    action: z
+      .string()
+      .trim()
+      .min(1, 'Action is required.')
+      .max(80, 'Action must be 80 characters or fewer.'),
     category: z.enum(auditCategories, 'Select a valid event category.').optional(),
     entity: z.object({
-      type: z.string().trim().min(1, 'Entity type is required.'),
-      id: z.string().trim().min(1, 'Entity id is required.'),
+      type: z
+        .string()
+        .trim()
+        .min(1, 'Entity type is required.')
+        .max(80, 'Entity type must be 80 characters or fewer.'),
+      id: z
+        .string()
+        .trim()
+        .min(1, 'Entity id is required.')
+        .max(128, 'Entity id must be 128 characters or fewer.'),
     }),
-    summary: z.string().trim().optional(),
-    changes: z.record(z.string(), z.unknown()).optional(),
+    summary: z
+      .string()
+      .trim()
+      .max(500, 'Summary must be 500 characters or fewer.')
+      .optional(),
+    changes: z
+      .record(
+        z
+          .string()
+          .trim()
+          .min(1, 'Change field names are required.')
+          .max(80, 'Change field names must be 80 characters or fewer.'),
+        auditChangeSchema,
+      )
+      .optional(),
     context: z
       .object({
-        requestId: z.string().trim().optional(),
-        sourceIp: z.string().trim().optional(),
-        userAgent: z.string().trim().optional(),
+        requestId: z
+          .string()
+          .trim()
+          .max(128, 'Request id must be 128 characters or fewer.')
+          .optional(),
+        sourceIp: z
+          .string()
+          .trim()
+          .max(64, 'Source IP must be 64 characters or fewer.')
+          .optional(),
+        userAgent: z
+          .string()
+          .trim()
+          .max(512, 'User agent must be 512 characters or fewer.')
+          .optional(),
       })
       .optional(),
   })
@@ -52,6 +112,7 @@ export async function ingestAuditEventForCredential(
   try {
     const input = parseAuditEventInput(payload)
     assertNoSensitiveAuditFields(input)
+    assertChangesAreBounded(input.changes)
     return await storeAuditEvent(credential, input)
   } catch (error) {
     if (error instanceof HttpError && error.statusCode === 400) {
@@ -74,11 +135,31 @@ export function parseAuditEventInput(payload: unknown): AuditEventInput {
 }
 
 export function assertNoSensitiveAuditFields(input: AuditEventInput): void {
-  if (containsSensitiveField(input.changes) || containsSensitiveField(input.context)) {
+  if (
+    containsSensitiveFieldName(input.changes) ||
+    containsSensitiveFieldName(input.context)
+  ) {
     throw new HttpError(
       400,
       'Audit events cannot include passwords, tokens, or secret values.',
     )
+  }
+}
+
+function assertChangesAreBounded(
+  changes: AuditEventInput['changes'],
+): void {
+  if (!changes) {
+    return
+  }
+
+  const fieldCount = Object.keys(changes).length
+  if (fieldCount > maxChangeFields) {
+    throw new HttpError(400, 'Changes cannot include more than 50 fields.')
+  }
+
+  if (Buffer.byteLength(JSON.stringify(changes), 'utf8') > maxChangesBytes) {
+    throw new HttpError(400, 'Changes must be 16 KB or smaller.')
   }
 }
 
@@ -100,10 +181,7 @@ async function storeAuditEvent(
     eventId: input.eventId,
   })
   if (existing) {
-    return {
-      event: await presentStoredAuditEvent(existing, application),
-      duplicate: true,
-    }
+    return duplicateAuditEvent(credential, existing, application)
   }
 
   try {
@@ -139,10 +217,32 @@ async function storeAuditEvent(
       throw error
     }
 
-    return {
-      event: await presentStoredAuditEvent(duplicate, application),
-      duplicate: true,
-    }
+    return duplicateAuditEvent(credential, duplicate, application)
+  }
+}
+
+async function duplicateAuditEvent(
+  credential: AuthenticatedCredential,
+  event: InstanceType<typeof AuditEvent>,
+  application: { name: string; appCode: string },
+): Promise<{ event: PublicAuditEvent; duplicate: boolean }> {
+  assertCredentialCanReadStoredEvent(credential, event)
+  return {
+    event: await presentStoredAuditEvent(event, application),
+    duplicate: true,
+  }
+}
+
+function assertCredentialCanReadStoredEvent(
+  credential: AuthenticatedCredential,
+  event: InstanceType<typeof AuditEvent>,
+): void {
+  const environmentId = event.environmentId ? String(event.environmentId) : ''
+  if (!environmentId || !credential.environmentIds.includes(environmentId)) {
+    throw new HttpError(
+      409,
+      'This event id already exists for an environment this credential cannot access.',
+    )
   }
 }
 
@@ -190,7 +290,7 @@ async function recordAuditEventRejection(
     payload !== null &&
     'eventId' in payload &&
     typeof payload.eventId === 'string'
-      ? payload.eventId
+      ? payload.eventId.slice(0, 128)
       : ''
 
   await AuditEventRejection.create({
@@ -201,9 +301,9 @@ async function recordAuditEventRejection(
   })
 }
 
-function containsSensitiveField(value: unknown): boolean {
+function containsSensitiveFieldName(value: unknown): boolean {
   if (Array.isArray(value)) {
-    return value.some((entry) => containsSensitiveField(entry))
+    return value.some((entry) => containsSensitiveFieldName(entry))
   }
 
   if (typeof value !== 'object' || value === null) {
@@ -212,6 +312,6 @@ function containsSensitiveField(value: unknown): boolean {
 
   return Object.entries(value).some(
     ([key, nestedValue]) =>
-      sensitiveFieldPattern.test(key) || containsSensitiveField(nestedValue),
+      sensitiveFieldPattern.test(key) || containsSensitiveFieldName(nestedValue),
   )
 }
