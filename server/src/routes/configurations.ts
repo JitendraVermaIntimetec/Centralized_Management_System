@@ -6,7 +6,6 @@ import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { configurationStatuses } from '../models/configuration.js'
 import {
-  assertRollbackVersion,
   listConfigurationVersionsForUser,
   searchConfigurationHistoryForUser,
 } from '../services/configurationHistory.js'
@@ -47,12 +46,12 @@ configurationsRouter.use(requireDatabase, requireAuth)
 
 configurationsRouter.get('/history', async (request, response, next) => {
   try {
-    const results = await searchConfigurationHistoryForUser(
+    const search = await searchConfigurationHistoryForUser(
       requireUser(request.user),
       searchConfigurationHistorySchema.parse(request.query),
     )
 
-    response.json({ results })
+    response.json(search)
   } catch (error) {
     next(error)
   }
@@ -98,7 +97,7 @@ configurationsRouter.post(
       const configuration = await rollbackConfigurationForUser(
         requireUser(request.user),
         readRouteParam(request.params, 'configurationId', 'configuration id'),
-        assertRollbackVersion(body.version),
+        body.version,
         body.changeReason,
       )
 

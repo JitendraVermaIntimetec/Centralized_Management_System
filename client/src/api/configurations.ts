@@ -144,11 +144,27 @@ export async function searchConfigurationHistory(query: {
   q?: string
   from?: string
   to?: string
-}): Promise<ConfigurationHistorySearchResult[]> {
+}): Promise<{
+  results: ConfigurationHistorySearchResult[]
+  truncated: boolean
+}> {
   const response = await apiClient.get<{
     results: ConfigurationHistorySearchResult[]
+    truncated: boolean
   }>('/api/v1/configurations/history', { params: query })
-  return response.data.results
+  return response.data
+}
+
+export function localHistoryDayBound(
+  date: string,
+  boundary: 'start' | 'end',
+): string {
+  const [year, month, day] = date.split('-').map(Number)
+  const localDate =
+    boundary === 'start'
+      ? new Date(year, month - 1, day, 0, 0, 0, 0)
+      : new Date(year, month - 1, day, 23, 59, 59, 999)
+  return localDate.toISOString()
 }
 
 export async function fetchConfigurationVersions(

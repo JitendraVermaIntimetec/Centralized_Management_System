@@ -9,6 +9,7 @@ import {
 } from '../api/applications'
 import {
   fetchConfigurationGroups,
+  localHistoryDayBound,
   searchConfigurationHistory,
   type ConfigurationGroup,
   type ConfigurationHistorySearchResult,
@@ -32,6 +33,7 @@ export function ConfigurationHistorySearchPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [isSearching, setIsSearching] = useState(false)
   const [hasSearched, setHasSearched] = useState(false)
+  const [resultsTruncated, setResultsTruncated] = useState(false)
 
   useEffect(() => {
     let ignore = false
@@ -96,7 +98,9 @@ export function ConfigurationHistorySearchPage() {
     setGroups([])
     setResults([])
     setHasSearched(false)
+    setResultsTruncated(false)
     setSearchError('')
+    setLoadError('')
   }
 
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
@@ -110,15 +114,16 @@ export function ConfigurationHistorySearchPage() {
 
     setIsSearching(true)
     try {
-      const loadedResults = await searchConfigurationHistory({
+      const loadedSearch = await searchConfigurationHistory({
         applicationId,
         ...(environmentId ? { environmentId } : {}),
         ...(groupId ? { groupId } : {}),
         ...(searchText.trim() ? { q: searchText.trim() } : {}),
-        ...(fromDate ? { from: fromDate } : {}),
-        ...(toDate ? { to: toDate } : {}),
+        ...(fromDate ? { from: localHistoryDayBound(fromDate, 'start') } : {}),
+        ...(toDate ? { to: localHistoryDayBound(toDate, 'end') } : {}),
       })
-      setResults(loadedResults)
+      setResults(loadedSearch.results)
+      setResultsTruncated(loadedSearch.truncated)
       setHasSearched(true)
     } catch (error) {
       setSearchError(readApiError(error, 'Unable to search configuration history.'))
@@ -237,12 +242,17 @@ export function ConfigurationHistorySearchPage() {
         {hasSearched && results.length === 0 ? (
           <p className="lede">No configurations match these filters.</p>
         ) : null}
+        {resultsTruncated ? (
+          <p className="lede">
+            Showing the 200 most recently changed matching configurations.
+          </p>
+        ) : null}
         {results.length > 0 ? (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Created</th>
+                  <th>Changed</th>
                   <th>Application</th>
                   <th>Environment</th>
                   <th>Group</th>
