@@ -21,26 +21,68 @@ export type ShareGrant = {
   createdAt: string
 }
 
-export async function fetchShareTargets(
+export class ShareGrantsApi {
+  async fetchShareTargets(applicationId: string): Promise<ShareTarget[]> {
+    const response = await apiClient.get<{ targets: ShareTarget[] }>(
+      `/api/v1/applications/${applicationId}/share-grants/targets`,
+    )
+    return response.data.targets
+  }
+
+  async fetchShareGrants(
+    applicationId: string,
+  ): Promise<{ grants: ShareGrant[]; canWrite: boolean }> {
+    const response = await apiClient.get<{
+      grants: ShareGrant[]
+      canWrite: boolean
+    }>(`/api/v1/applications/${applicationId}/share-grants`)
+    return response.data
+  }
+
+  async createShareGrant(
+    applicationId: string,
+    input: {
+      targetApplicationId: string
+      environmentId: string
+      groupId?: string
+      configurationIds?: string[]
+    },
+  ): Promise<ShareGrant> {
+    const response = await apiClient.post<{ grant: ShareGrant }>(
+      `/api/v1/applications/${applicationId}/share-grants`,
+      input,
+    )
+    return response.data.grant
+  }
+
+  async updateShareGrantStatus(
+    applicationId: string,
+    grantId: string,
+    status: 'active' | 'inactive',
+  ): Promise<ShareGrant> {
+    const response = await apiClient.patch<{ grant: ShareGrant }>(
+      `/api/v1/applications/${applicationId}/share-grants/${grantId}`,
+      { status },
+    )
+    return response.data.grant
+  }
+}
+
+export const shareGrantsApi = new ShareGrantsApi()
+
+export function fetchShareTargets(
   applicationId: string,
 ): Promise<ShareTarget[]> {
-  const response = await apiClient.get<{ targets: ShareTarget[] }>(
-    `/api/v1/applications/${applicationId}/share-grants/targets`,
-  )
-  return response.data.targets
+  return shareGrantsApi.fetchShareTargets(applicationId)
 }
 
-export async function fetchShareGrants(
+export function fetchShareGrants(
   applicationId: string,
 ): Promise<{ grants: ShareGrant[]; canWrite: boolean }> {
-  const response = await apiClient.get<{
-    grants: ShareGrant[]
-    canWrite: boolean
-  }>(`/api/v1/applications/${applicationId}/share-grants`)
-  return response.data
+  return shareGrantsApi.fetchShareGrants(applicationId)
 }
 
-export async function createShareGrant(
+export function createShareGrant(
   applicationId: string,
   input: {
     targetApplicationId: string
@@ -49,21 +91,13 @@ export async function createShareGrant(
     configurationIds?: string[]
   },
 ): Promise<ShareGrant> {
-  const response = await apiClient.post<{ grant: ShareGrant }>(
-    `/api/v1/applications/${applicationId}/share-grants`,
-    input,
-  )
-  return response.data.grant
+  return shareGrantsApi.createShareGrant(applicationId, input)
 }
 
-export async function updateShareGrantStatus(
+export function updateShareGrantStatus(
   applicationId: string,
   grantId: string,
   status: 'active' | 'inactive',
 ): Promise<ShareGrant> {
-  const response = await apiClient.patch<{ grant: ShareGrant }>(
-    `/api/v1/applications/${applicationId}/share-grants/${grantId}`,
-    { status },
-  )
-  return response.data.grant
+  return shareGrantsApi.updateShareGrantStatus(applicationId, grantId, status)
 }

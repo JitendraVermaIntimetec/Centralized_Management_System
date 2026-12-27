@@ -1,6 +1,6 @@
 import { HttpError } from './errors.js'
 import { isObjectId } from './objectId.js'
-import { Application } from '../models/application.js'
+import { applicationRepository } from '../repositories/applicationRepository.js'
 
 export function readRouteParam(
   params: unknown,
@@ -24,7 +24,7 @@ export async function findApplicationOrThrow(applicationId: string) {
     throw new HttpError(400, 'Enter a valid application id.')
   }
 
-  const application = await Application.findById(applicationId)
+  const application = await applicationRepository.findById(applicationId)
   if (!application) {
     throw new HttpError(404, 'Application was not found.')
   }

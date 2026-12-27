@@ -1,13 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { SampleAppConfig } from './config.js'
-import {
-  fetchCmsConfigurations,
-  readConfigurationValue,
-  submitCmsAuditEvent,
-} from './cmsClient.js'
+import { CmsClient } from './cmsClient.js'
 import { SampleAppError } from './errors.js'
+import type { CreateTicketInput } from './ticketValidation.js'
 
-export type SupportTicket = {
+export type SupportTicketSnapshot = {
   id: string
   subject: string
   description: string
@@ -16,94 +13,151 @@ export type SupportTicket = {
   createdAt: string
 }
 
-const tickets: SupportTicket[] = []
+export class SupportTicket {
+  private status: 'open' | 'closed'
 
-export function listSupportTickets(): SupportTicket[] {
-  return [...tickets]
+  constructor(
+    readonly id: string,
+    readonly subject: string,
+    readonly description: string,
+    readonly requesterEmail: string,
+    readonly createdAt: string,
+    status: 'open' | 'closed' = 'open',
+  ) {
+    this.status = status
+  }
+
+  get isOpen(): boolean {
+    return this.status === 'open'
+  }
+
+  close(): void {
+    if (this.status === 'closed') {
+      throw new SampleAppError(409, 'Ticket is already closed.')
+    }
+    this.status = 'closed'
+  }
+
+  toSnapshot(): SupportTicketSnapshot {
+    return {
+      id: this.id,
+      subject: this.subject,
+      description: this.description,
+      requesterEmail: this.requesterEmail,
+      status: this.status,
+      createdAt: this.createdAt,
+    }
+  }
 }
 
-export async function createSupportTicket(
-  config: SampleAppConfig,
-  input: { subject: string; description: string; requesterEmail: string },
-): Promise<{ ticket: SupportTicket; eventId: string }> {
-  const snapshot = await fetchCmsConfigurations(config)
-  const ticketLimit = readTicketLimit(snapshot)
-  const openTicketCount = tickets.filter((ticket) => ticket.status === 'open').length
+export class TicketStore {
+  private readonly tickets: SupportTicket[] = []
 
-  if (openTicketCount >= ticketLimit) {
-    throw new SampleAppError(
-      409,
-      `Open ticket limit of ${ticketLimit} has been reached.`,
+  list(): SupportTicketSnapshot[] {
+    return this.tickets.map((ticket) => ticket.toSnapshot())
+  }
+
+  add(ticket: SupportTicket): void {
+    this.tickets.unshift(ticket)
+  }
+
+  findById(ticketId: string): SupportTicket | undefined {
+    return this.tickets.find((ticket) => ticket.id === ticketId)
+  }
+
+  countOpen(): number {
+    return this.tickets.filter((ticket) => ticket.isOpen).length
+  }
+}
+
+export class TicketService {
+  constructor(
+    private readonly config: SampleAppConfig,
+    private readonly cmsClient: CmsClient,
+    private readonly store: TicketStore,
+  ) {}
+
+  listTickets(): SupportTicketSnapshot[] {
+    return this.store.list()
+  }
+
+  async createTicket(
+    input: CreateTicketInput,
+  ): Promise<{ ticket: SupportTicketSnapshot; eventId: string }> {
+    const snapshot = await this.cmsClient.fetchConfigurations()
+    const ticketLimit = this.readTicketLimit(snapshot)
+    if (this.store.countOpen() >= ticketLimit) {
+      throw new SampleAppError(
+        409,
+        `Open ticket limit of ${ticketLimit} has been reached.`,
+      )
+    }
+
+    const ticket = new SupportTicket(
+      `tck-${randomUUID().slice(0, 8)}`,
+      input.subject,
+      input.description,
+      input.requesterEmail,
+      new Date().toISOString(),
     )
+    this.store.add(ticket)
+
+    const eventId = `support-create-${ticket.id}`
+    await this.cmsClient.submitAuditEvent({
+      eventId,
+      environment: this.config.environment,
+      eventTime: ticket.createdAt,
+      actor: { id: 'desk-agent-1', type: 'USER' },
+      action: 'CREATE',
+      category: 'DATA_CHANGE',
+      entity: { type: 'TICKET', id: ticket.id },
+      summary: `Created support ticket ${ticket.subject}`,
+      changes: {
+        status: { after: 'open' },
+        subject: { after: ticket.subject },
+        description: { after: ticket.description },
+      },
+      context: { requestId: eventId },
+    })
+
+    return { ticket: ticket.toSnapshot(), eventId }
   }
 
-  const ticket: SupportTicket = {
-    id: `tck-${randomUUID().slice(0, 8)}`,
-    subject: input.subject,
-    description: input.description,
-    requesterEmail: input.requesterEmail,
-    status: 'open',
-    createdAt: new Date().toISOString(),
-  }
-  tickets.unshift(ticket)
+  async closeTicket(
+    ticketId: string,
+  ): Promise<{ ticket: SupportTicketSnapshot; eventId: string }> {
+    const ticket = this.store.findById(ticketId)
+    if (!ticket) {
+      throw new SampleAppError(404, 'Ticket was not found.')
+    }
 
-  const eventId = `support-create-${ticket.id}`
-  await submitCmsAuditEvent(config, {
-    eventId,
-    environment: config.environment,
-    eventTime: ticket.createdAt,
-    actor: { id: 'desk-agent-1', type: 'USER' },
-    action: 'CREATE',
-    category: 'DATA_CHANGE',
-    entity: { type: 'TICKET', id: ticket.id },
-    summary: `Created support ticket ${ticket.subject}`,
-    changes: {
-      status: { after: 'open' },
-      subject: { after: ticket.subject },
-      description: { after: ticket.description },
-    },
-    context: { requestId: eventId },
-  })
+    ticket.close()
+    const eventId = `support-close-${ticket.id}`
+    await this.cmsClient.submitAuditEvent({
+      eventId,
+      environment: this.config.environment,
+      eventTime: new Date().toISOString(),
+      actor: { id: 'desk-agent-1', type: 'USER' },
+      action: 'UPDATE',
+      category: 'DATA_CHANGE',
+      entity: { type: 'TICKET', id: ticket.id },
+      summary: `Closed support ticket ${ticket.subject}`,
+      changes: {
+        status: { before: 'open', after: 'closed' },
+      },
+      context: { requestId: eventId },
+    })
 
-  return { ticket, eventId }
-}
-
-export async function closeSupportTicket(
-  config: SampleAppConfig,
-  ticketId: string,
-): Promise<{ ticket: SupportTicket; eventId: string }> {
-  const ticket = tickets.find((candidate) => candidate.id === ticketId)
-  if (!ticket) {
-    throw new SampleAppError(404, 'Ticket was not found.')
-  }
-  if (ticket.status === 'closed') {
-    throw new SampleAppError(409, 'Ticket is already closed.')
+    return { ticket: ticket.toSnapshot(), eventId }
   }
 
-  ticket.status = 'closed'
-  const eventId = `support-close-${ticket.id}`
-  await submitCmsAuditEvent(config, {
-    eventId,
-    environment: config.environment,
-    eventTime: new Date().toISOString(),
-    actor: { id: 'desk-agent-1', type: 'USER' },
-    action: 'UPDATE',
-    category: 'DATA_CHANGE',
-    entity: { type: 'TICKET', id: ticket.id },
-    summary: `Closed support ticket ${ticket.subject}`,
-    changes: {
-      status: { before: 'open', after: 'closed' },
-    },
-    context: { requestId: eventId },
-  })
-
-  return { ticket, eventId }
-}
-
-function readTicketLimit(snapshot: Awaited<ReturnType<typeof fetchCmsConfigurations>>): number {
-  const value = readConfigurationValue(snapshot, 'TICKET_LIMIT')
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
-    return value
+  private readTicketLimit(
+    snapshot: Awaited<ReturnType<CmsClient['fetchConfigurations']>>,
+  ): number {
+    const value = this.cmsClient.readConfigurationValue(snapshot, 'TICKET_LIMIT')
+    if (typeof value === 'number' && Number.isInteger(value) && value > 0) {
+      return value
+    }
+    return 5
   }
-  return 5
 }

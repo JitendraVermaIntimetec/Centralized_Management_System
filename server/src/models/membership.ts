@@ -8,7 +8,7 @@ export type PublicMembership = {
   role: ApplicationRole
 }
 
-type MembershipDocument = mongoose.Document & {
+export type MembershipDocument = mongoose.Document & {
   userId: mongoose.Types.ObjectId
   applicationId: mongoose.Types.ObjectId
   role: ApplicationRole

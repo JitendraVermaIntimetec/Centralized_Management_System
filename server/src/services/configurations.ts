@@ -2,28 +2,20 @@ import { storeConfigurationValue } from '../auth/configurationEncryption.js'
 import { HttpError } from '../http/errors.js'
 import { isDuplicateKeyError, isObjectId } from '../http/objectId.js'
 import {
-  Configuration,
   toPublicConfiguration,
   type ConfigurationDataType,
   type ConfigurationDocument,
   type ConfigurationStatus,
   type PublicConfiguration,
 } from '../models/configuration.js'
-import { ConfigurationVersion } from '../models/configurationVersion.js'
-import { Environment } from '../models/environment.js'
 import type { PublicUser } from '../models/user.js'
-import { loadApplicationAccess } from './applicationAccess.js'
-import {
-  findActiveGroupOrThrow,
-  groupNameFor,
-  loadGroupNames,
-} from './configurationGroups.js'
-import {
-  normalizeChangeReason,
-  parseConfigurationKey,
-  parseConfigurationValue,
-} from './configurationValue.js'
-import { recordConfigurationVersion } from './configurationVersions.js'
+import { configurationRepository } from '../repositories/configurationRepository.js'
+import { configurationVersionRepository } from '../repositories/configurationVersionRepository.js'
+import { environmentRepository } from '../repositories/environmentRepository.js'
+import { applicationAccessService } from './applicationAccess.js'
+import { configurationGroupService } from './configurationGroups.js'
+import { configurationValueParser } from './configurationValue.js'
+import { configurationVersionService } from './configurationVersions.js'
 
 export type CreateConfigurationInput = {
   groupId: string
@@ -40,329 +32,427 @@ export type UpdateConfigurationInput = {
   changeReason?: string
 }
 
-export async function listEnvironmentConfigurations(
-  applicationId: string,
-  environmentId: string,
-): Promise<PublicConfiguration[]> {
-  const environment = await findEnvironmentOrThrow(applicationId, environmentId)
-  const configurations = await Configuration.find({
-    applicationId,
-    environmentId: environment._id,
-  }).sort({ key: 1 })
-  const groupNames = await loadGroupNames(applicationId)
-
-  return configurations.map((configuration) =>
-    toPublicConfiguration(
-      configuration,
-      groupNameFor(configuration.groupId, groupNames),
-      false,
-    ),
-  )
-}
-
-export async function createEnvironmentConfiguration(
-  applicationId: string,
-  environmentId: string,
-  createdBy: string,
-  input: CreateConfigurationInput,
-): Promise<PublicConfiguration> {
-  const environment = await findEnvironmentOrThrow(applicationId, environmentId)
-  const group = await findActiveGroupOrThrow(applicationId, input.groupId)
-  const key = parseConfigurationKey(input.key)
-  const value = parseConfigurationValue(input.dataType, input.value)
-  const storedValue = storeConfigurationValue(input.dataType, value)
-  const changeReason = normalizeChangeReason(
-    input.changeReason,
-    'Initial publish',
-  )
-
-  try {
-    const configuration = await Configuration.create({
+export class ConfigurationService {
+  async listEnvironmentConfigurations(
+    applicationId: string,
+    environmentId: string,
+  ): Promise<PublicConfiguration[]> {
+    const environment = await this.findEnvironmentOrThrow(
       applicationId,
-      environmentId: environment._id,
-      groupId: group._id,
-      key,
-      dataType: input.dataType,
-      isSecret: input.dataType === 'secret',
-      description: input.description ?? '',
-      status: 'active',
-      currentValue: storedValue,
-      currentVersion: 1,
-      createdBy,
-    })
+      environmentId,
+    )
+    const configurations = await configurationRepository.findByEnvironment(
+      applicationId,
+      environment._id,
+    )
+    const groupNames = await configurationGroupService.loadGroupNames(
+      applicationId,
+    )
+
+    return configurations.map((configuration) =>
+      toPublicConfiguration(
+        configuration,
+        configurationGroupService.groupNameFor(
+          configuration.groupId,
+          groupNames,
+        ),
+        false,
+      ),
+    )
+  }
+
+  async createEnvironmentConfiguration(
+    applicationId: string,
+    environmentId: string,
+    createdBy: string,
+    input: CreateConfigurationInput,
+  ): Promise<PublicConfiguration> {
+    const environment = await this.findEnvironmentOrThrow(
+      applicationId,
+      environmentId,
+    )
+    const group = await configurationGroupService.findActiveGroupOrThrow(
+      applicationId,
+      input.groupId,
+    )
+    const key = configurationValueParser.parseKey(input.key)
+    const value = configurationValueParser.parseValue(input.dataType, input.value)
+    const storedValue = storeConfigurationValue(input.dataType, value)
+    const changeReason = configurationValueParser.normalizeChangeReason(
+      input.changeReason,
+      'Initial publish',
+    )
 
     try {
-      await recordConfigurationVersion({
+      const configuration = await configurationRepository.create({
+        applicationId,
+        environmentId: environment._id,
+        groupId: group._id,
+        key,
+        dataType: input.dataType,
+        isSecret: input.dataType === 'secret',
+        description: input.description ?? '',
+        status: 'active',
+        currentValue: storedValue,
+        currentVersion: 1,
+        createdBy,
+      })
+
+      try {
+        await configurationVersionService.recordConfigurationVersion({
+          configurationId: configuration._id,
+          version: 1,
+          value: storedValue,
+          changeReason,
+          createdBy,
+        })
+      } catch (error) {
+        await configurationRepository.deleteById(configuration._id)
+        throw error
+      }
+
+      await environmentRepository.bumpConfigurationRevision(
+        String(environment._id),
+      )
+      return toPublicConfiguration(configuration, group.name, false)
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new HttpError(
+          409,
+          'This key already exists in the selected group and environment.',
+        )
+      }
+      throw error
+    }
+  }
+
+  async updateConfigurationForUser(
+    user: PublicUser,
+    configurationId: string,
+    input: UpdateConfigurationInput,
+  ): Promise<PublicConfiguration> {
+    const configuration = await this.loadWritableConfiguration(
+      user,
+      configurationId,
+    )
+    this.assertConfigurationCanBeUpdated(configuration.status)
+
+    if (input.value === undefined && input.description === undefined) {
+      throw new HttpError(400, 'Provide a value or description to update.')
+    }
+
+    if (input.value === undefined) {
+      configuration.description = input.description ?? configuration.description
+      await configuration.save()
+      return this.presentConfiguration(configuration)
+    }
+
+    const nextValue = configurationValueParser.parseValue(
+      configuration.dataType,
+      input.value,
+    )
+    const updatedConfiguration = await this.publishStoredConfigurationValue(
+      configuration,
+      storeConfigurationValue(configuration.dataType, nextValue),
+      configurationValueParser.normalizeChangeReason(
+        input.changeReason,
+        'Configuration updated',
+      ),
+      user.id,
+      input.description,
+    )
+    await environmentRepository.bumpConfigurationRevision(
+      String(updatedConfiguration.environmentId),
+    )
+    return this.presentConfiguration(updatedConfiguration)
+  }
+
+  async getConfigurationForUser(
+    user: PublicUser,
+    configurationId: string,
+  ): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
+    const configuration = await this.loadReadableConfiguration(
+      user,
+      configurationId,
+    )
+    const access = await applicationAccessService.loadApplicationAccess(
+      user,
+      String(configuration.applicationId),
+      'read',
+    )
+
+    return {
+      configuration: await this.presentConfiguration(configuration),
+      canWrite: access.canWrite,
+    }
+  }
+
+  async loadReadableConfiguration(
+    user: PublicUser,
+    configurationId: string,
+  ): Promise<ConfigurationDocument> {
+    const configuration = await this.findConfigurationOrThrow(configurationId)
+    await applicationAccessService.loadApplicationAccess(
+      user,
+      String(configuration.applicationId),
+      'read',
+    )
+    return configuration
+  }
+
+  async rollbackConfigurationForUser(
+    user: PublicUser,
+    configurationId: string,
+    versionNumber: number,
+    changeReason: string | undefined,
+  ): Promise<PublicConfiguration> {
+    const configuration = await this.loadWritableConfiguration(
+      user,
+      configurationId,
+    )
+    this.assertConfigurationCanBeUpdated(configuration.status)
+
+    if (versionNumber === configuration.currentVersion) {
+      throw new HttpError(409, 'This version is already current.')
+    }
+
+    const historicalVersion = await configurationVersionRepository.findOne(
+      configuration._id,
+      versionNumber,
+    )
+    if (!historicalVersion) {
+      throw new HttpError(404, 'Configuration version was not found.')
+    }
+
+    const restoredConfiguration = await this.publishStoredConfigurationValue(
+      configuration,
+      historicalVersion.value,
+      configurationValueParser.normalizeChangeReason(
+        changeReason,
+        `Rolled back to version ${versionNumber}`,
+      ),
+      user.id,
+    )
+    await environmentRepository.bumpConfigurationRevision(
+      String(restoredConfiguration.environmentId),
+    )
+    return this.presentConfiguration(restoredConfiguration)
+  }
+
+  async updateConfigurationStatusForUser(
+    user: PublicUser,
+    configurationId: string,
+    status: ConfigurationStatus,
+  ): Promise<PublicConfiguration> {
+    const configuration = await this.loadWritableConfiguration(
+      user,
+      configurationId,
+    )
+    if (configuration.status !== status) {
+      configuration.status = status
+      await configuration.save()
+      await environmentRepository.bumpConfigurationRevision(
+        String(configuration.environmentId),
+      )
+    }
+
+    return this.presentConfiguration(configuration)
+  }
+
+  assertConfigurationCanBeUpdated(status: ConfigurationStatus): void {
+    if (status !== 'active') {
+      throw new HttpError(409, 'An inactive configuration cannot be updated.')
+    }
+  }
+
+  private async loadWritableConfiguration(
+    user: PublicUser,
+    configurationId: string,
+  ): Promise<ConfigurationDocument> {
+    const configuration = await this.findConfigurationOrThrow(configurationId)
+    await applicationAccessService.loadApplicationAccess(
+      user,
+      String(configuration.applicationId),
+      'write',
+    )
+    return configuration
+  }
+
+  private async publishStoredConfigurationValue(
+    configuration: ConfigurationDocument,
+    storedValue: unknown,
+    changeReason: string,
+    createdBy: string,
+    description?: string,
+  ): Promise<ConfigurationDocument> {
+    const previousVersion = configuration.currentVersion
+    const previousValue = configuration.currentValue
+    const nextVersion = previousVersion + 1
+
+    const updatedConfiguration =
+      await configurationRepository.findOneAndUpdateCurrentValue({
         configurationId: configuration._id,
-        version: 1,
+        currentVersion: previousVersion,
+        storedValue,
+        nextVersion,
+        description,
+      })
+    if (!updatedConfiguration) {
+      throw new HttpError(
+        409,
+        'This configuration changed. Reload and try again.',
+      )
+    }
+
+    try {
+      await configurationVersionService.recordConfigurationVersion({
+        configurationId: updatedConfiguration._id,
+        version: nextVersion,
         value: storedValue,
         changeReason,
         createdBy,
       })
     } catch (error) {
-      await Configuration.deleteOne({ _id: configuration._id })
+      await configurationRepository.restorePreviousValue({
+        configurationId: updatedConfiguration._id,
+        currentVersion: nextVersion,
+        previousValue,
+        previousVersion,
+      })
       throw error
     }
 
-    await bumpEnvironmentConfigurationRevision(String(environment._id))
-    return toPublicConfiguration(configuration, group.name, false)
-  } catch (error) {
-    if (isDuplicateKeyError(error)) {
-      throw new HttpError(
-        409,
-        'This key already exists in the selected group and environment.',
-      )
+    return updatedConfiguration
+  }
+
+  private async presentConfiguration(
+    configuration: ConfigurationDocument,
+  ): Promise<PublicConfiguration> {
+    const groupNames = await configurationGroupService.loadGroupNames(
+      configuration.applicationId,
+    )
+    return toPublicConfiguration(
+      configuration,
+      configurationGroupService.groupNameFor(configuration.groupId, groupNames),
+      false,
+    )
+  }
+
+  private async findConfigurationOrThrow(
+    configurationId: string,
+  ): Promise<ConfigurationDocument> {
+    if (!isObjectId(configurationId)) {
+      throw new HttpError(400, 'Enter a valid configuration id.')
     }
-    throw error
+
+    const configuration = await configurationRepository.findById(configurationId)
+    if (!configuration) {
+      throw new HttpError(404, 'Configuration was not found.')
+    }
+
+    return configuration
+  }
+
+  private async findEnvironmentOrThrow(
+    applicationId: string,
+    environmentId: string,
+  ) {
+    if (!isObjectId(environmentId)) {
+      throw new HttpError(400, 'Enter a valid environment id.')
+    }
+
+    const environment = await environmentRepository.findOneForApplication(
+      applicationId,
+      environmentId,
+    )
+    if (!environment) {
+      throw new HttpError(404, 'Environment was not found.')
+    }
+
+    return environment
   }
 }
 
-export async function updateConfigurationForUser(
+export const configurationService = new ConfigurationService()
+
+export function listEnvironmentConfigurations(
+  applicationId: string,
+  environmentId: string,
+): Promise<PublicConfiguration[]> {
+  return configurationService.listEnvironmentConfigurations(
+    applicationId,
+    environmentId,
+  )
+}
+
+export function createEnvironmentConfiguration(
+  applicationId: string,
+  environmentId: string,
+  createdBy: string,
+  input: CreateConfigurationInput,
+): Promise<PublicConfiguration> {
+  return configurationService.createEnvironmentConfiguration(
+    applicationId,
+    environmentId,
+    createdBy,
+    input,
+  )
+}
+
+export function updateConfigurationForUser(
   user: PublicUser,
   configurationId: string,
   input: UpdateConfigurationInput,
 ): Promise<PublicConfiguration> {
-  const configuration = await loadWritableConfiguration(user, configurationId)
-  assertConfigurationCanBeUpdated(configuration.status)
-
-  if (input.value === undefined && input.description === undefined) {
-    throw new HttpError(400, 'Provide a value or description to update.')
-  }
-
-  if (input.value === undefined) {
-    configuration.description = input.description ?? configuration.description
-    await configuration.save()
-    return presentConfiguration(configuration)
-  }
-
-  const nextValue = parseConfigurationValue(configuration.dataType, input.value)
-  const updatedConfiguration = await publishStoredConfigurationValue(
-    configuration,
-    storeConfigurationValue(configuration.dataType, nextValue),
-    normalizeChangeReason(input.changeReason, 'Configuration updated'),
-    user.id,
-    input.description,
+  return configurationService.updateConfigurationForUser(
+    user,
+    configurationId,
+    input,
   )
-  await bumpEnvironmentConfigurationRevision(
-    String(updatedConfiguration.environmentId),
-  )
-  return presentConfiguration(updatedConfiguration)
 }
 
-export async function getConfigurationForUser(
+export function getConfigurationForUser(
   user: PublicUser,
   configurationId: string,
 ): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
-  const configuration = await loadReadableConfiguration(user, configurationId)
-  const access = await loadApplicationAccess(
-    user,
-    String(configuration.applicationId),
-    'read',
-  )
-
-  return {
-    configuration: await presentConfiguration(configuration),
-    canWrite: access.canWrite,
-  }
+  return configurationService.getConfigurationForUser(user, configurationId)
 }
 
-export async function loadReadableConfiguration(
+export function loadReadableConfiguration(
   user: PublicUser,
   configurationId: string,
 ): Promise<ConfigurationDocument> {
-  const configuration = await findConfigurationOrThrow(configurationId)
-  await loadApplicationAccess(
-    user,
-    String(configuration.applicationId),
-    'read',
-  )
-  return configuration
+  return configurationService.loadReadableConfiguration(user, configurationId)
 }
 
-export async function rollbackConfigurationForUser(
+export function rollbackConfigurationForUser(
   user: PublicUser,
   configurationId: string,
   versionNumber: number,
   changeReason: string | undefined,
 ): Promise<PublicConfiguration> {
-  const configuration = await loadWritableConfiguration(user, configurationId)
-  assertConfigurationCanBeUpdated(configuration.status)
-
-  if (versionNumber === configuration.currentVersion) {
-    throw new HttpError(409, 'This version is already current.')
-  }
-
-  const historicalVersion = await ConfigurationVersion.findOne({
-    configurationId: configuration._id,
-    version: versionNumber,
-  })
-  if (!historicalVersion) {
-    throw new HttpError(404, 'Configuration version was not found.')
-  }
-
-  const restoredConfiguration = await publishStoredConfigurationValue(
-    configuration,
-    historicalVersion.value,
-    normalizeChangeReason(
-      changeReason,
-      `Rolled back to version ${versionNumber}`,
-    ),
-    user.id,
+  return configurationService.rollbackConfigurationForUser(
+    user,
+    configurationId,
+    versionNumber,
+    changeReason,
   )
-  await bumpEnvironmentConfigurationRevision(
-    String(restoredConfiguration.environmentId),
-  )
-  return presentConfiguration(restoredConfiguration)
 }
 
-export async function updateConfigurationStatusForUser(
+export function updateConfigurationStatusForUser(
   user: PublicUser,
   configurationId: string,
   status: ConfigurationStatus,
 ): Promise<PublicConfiguration> {
-  const configuration = await loadWritableConfiguration(user, configurationId)
-  if (configuration.status !== status) {
-    configuration.status = status
-    await configuration.save()
-    await bumpEnvironmentConfigurationRevision(
-      String(configuration.environmentId),
-    )
-  }
-
-  return presentConfiguration(configuration)
+  return configurationService.updateConfigurationStatusForUser(
+    user,
+    configurationId,
+    status,
+  )
 }
 
 export function assertConfigurationCanBeUpdated(
   status: ConfigurationStatus,
 ): void {
-  if (status !== 'active') {
-    throw new HttpError(409, 'An inactive configuration cannot be updated.')
-  }
-}
-
-async function loadWritableConfiguration(
-  user: PublicUser,
-  configurationId: string,
-): Promise<ConfigurationDocument> {
-  const configuration = await findConfigurationOrThrow(configurationId)
-  await loadApplicationAccess(
-    user,
-    String(configuration.applicationId),
-    'write',
-  )
-  return configuration
-}
-
-async function publishStoredConfigurationValue(
-  configuration: ConfigurationDocument,
-  storedValue: unknown,
-  changeReason: string,
-  createdBy: string,
-  description?: string,
-): Promise<ConfigurationDocument> {
-  const previousVersion = configuration.currentVersion
-  const previousValue = configuration.currentValue
-  const nextVersion = previousVersion + 1
-
-  const updatedConfiguration = await Configuration.findOneAndUpdate(
-    {
-      _id: configuration._id,
-      currentVersion: previousVersion,
-      status: 'active',
-    },
-    {
-      $set: {
-        currentValue: storedValue,
-        currentVersion: nextVersion,
-        ...(description !== undefined ? { description } : {}),
-      },
-    },
-    { returnDocument: 'after' },
-  )
-  if (!updatedConfiguration) {
-    throw new HttpError(
-      409,
-      'This configuration changed. Reload and try again.',
-    )
-  }
-
-  try {
-    await recordConfigurationVersion({
-      configurationId: updatedConfiguration._id,
-      version: nextVersion,
-      value: storedValue,
-      changeReason,
-      createdBy,
-    })
-  } catch (error) {
-    await Configuration.updateOne(
-      {
-        _id: updatedConfiguration._id,
-        currentVersion: nextVersion,
-      },
-      {
-        $set: {
-          currentValue: previousValue,
-          currentVersion: previousVersion,
-        },
-      },
-    )
-    throw error
-  }
-
-  return updatedConfiguration
-}
-
-async function presentConfiguration(
-  configuration: ConfigurationDocument,
-): Promise<PublicConfiguration> {
-  const groupNames = await loadGroupNames(configuration.applicationId)
-  return toPublicConfiguration(
-    configuration,
-    groupNameFor(configuration.groupId, groupNames),
-    false,
-  )
-}
-
-async function findConfigurationOrThrow(
-  configurationId: string,
-): Promise<ConfigurationDocument> {
-  if (!isObjectId(configurationId)) {
-    throw new HttpError(400, 'Enter a valid configuration id.')
-  }
-
-  const configuration = await Configuration.findById(configurationId)
-  if (!configuration) {
-    throw new HttpError(404, 'Configuration was not found.')
-  }
-
-  return configuration
-}
-
-async function findEnvironmentOrThrow(
-  applicationId: string,
-  environmentId: string,
-) {
-  if (!isObjectId(environmentId)) {
-    throw new HttpError(400, 'Enter a valid environment id.')
-  }
-
-  const environment = await Environment.findOne({
-    _id: environmentId,
-    applicationId,
-  })
-  if (!environment) {
-    throw new HttpError(404, 'Environment was not found.')
-  }
-
-  return environment
-}
-
-async function bumpEnvironmentConfigurationRevision(
-  environmentId: string,
-): Promise<void> {
-  await Environment.updateOne(
-    { _id: environmentId },
-    { $inc: { configurationRevision: 1 } },
-  )
+  configurationService.assertConfigurationCanBeUpdated(status)
 }

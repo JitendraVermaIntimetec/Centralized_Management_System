@@ -16,39 +16,70 @@ type AuthResponse = {
   user: SessionUser
 }
 
-export async function fetchSignupStatus(): Promise<boolean> {
-  const response = await apiClient.get<{ signupOpen: boolean }>(
-    '/api/v1/auth/signup-status',
-  )
-  return response.data.signupOpen
-}
+export class AuthApi {
+  async fetchSignupStatus(): Promise<boolean> {
+    const response = await apiClient.get<{ signupOpen: boolean }>(
+      '/api/v1/auth/signup-status',
+    )
+    return response.data.signupOpen
+  }
 
-export async function fetchCurrentUser(): Promise<SessionUser | null> {
-  try {
-    const response = await apiClient.get<AuthResponse>('/api/v1/auth/me')
+  async fetchCurrentUser(): Promise<SessionUser | null> {
+    try {
+      const response = await apiClient.get<AuthResponse>('/api/v1/auth/me')
+      return response.data.user
+    } catch {
+      return null
+    }
+  }
+
+  async signup(input: {
+    name: string
+    email: string
+    password: string
+  }): Promise<SessionUser> {
+    const response = await apiClient.post<AuthResponse>('/api/v1/auth/signup', input)
     return response.data.user
-  } catch {
-    return null
+  }
+
+  async login(input: {
+    email: string
+    password: string
+  }): Promise<SessionUser> {
+    const response = await apiClient.post<AuthResponse>('/api/v1/auth/login', input)
+    return response.data.user
+  }
+
+  async logout(): Promise<void> {
+    await apiClient.post('/api/v1/auth/logout')
   }
 }
 
-export async function signup(input: {
+export const authApi = new AuthApi()
+
+export function fetchSignupStatus(): Promise<boolean> {
+  return authApi.fetchSignupStatus()
+}
+
+export function fetchCurrentUser(): Promise<SessionUser | null> {
+  return authApi.fetchCurrentUser()
+}
+
+export function signup(input: {
   name: string
   email: string
   password: string
 }): Promise<SessionUser> {
-  const response = await apiClient.post<AuthResponse>('/api/v1/auth/signup', input)
-  return response.data.user
+  return authApi.signup(input)
 }
 
-export async function login(input: {
+export function login(input: {
   email: string
   password: string
 }): Promise<SessionUser> {
-  const response = await apiClient.post<AuthResponse>('/api/v1/auth/login', input)
-  return response.data.user
+  return authApi.login(input)
 }
 
-export async function logout(): Promise<void> {
-  await apiClient.post('/api/v1/auth/logout')
+export function logout(): Promise<void> {
+  return authApi.logout()
 }

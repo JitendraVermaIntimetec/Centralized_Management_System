@@ -36,79 +36,6 @@ export type ManagedConfiguration = {
   updatedAt: string
 }
 
-export async function fetchConfigurationGroups(
-  applicationId: string,
-): Promise<{ groups: ConfigurationGroup[]; canWrite: boolean }> {
-  const response = await apiClient.get<{
-    groups: ConfigurationGroup[]
-    canWrite: boolean
-  }>(`/api/v1/applications/${applicationId}/groups`)
-  return response.data
-}
-
-export async function createConfigurationGroup(
-  applicationId: string,
-  input: { name: string; description: string },
-): Promise<ConfigurationGroup> {
-  const response = await apiClient.post<{ group: ConfigurationGroup }>(
-    `/api/v1/applications/${applicationId}/groups`,
-    input,
-  )
-  return response.data.group
-}
-
-export async function fetchConfigurations(
-  applicationId: string,
-  environmentId: string,
-): Promise<{ configurations: ManagedConfiguration[]; canWrite: boolean }> {
-  const response = await apiClient.get<{
-    configurations: ManagedConfiguration[]
-    canWrite: boolean
-  }>(
-    `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
-  )
-  return response.data
-}
-
-export async function createConfiguration(
-  applicationId: string,
-  environmentId: string,
-  input: {
-    groupId: string
-    key: string
-    dataType: ConfigurationDataType
-    value: ConfigurationValue
-    description: string
-  },
-): Promise<ManagedConfiguration> {
-  const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
-    `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
-    input,
-  )
-  return response.data.configuration
-}
-
-export async function fetchConfiguration(
-  configurationId: string,
-): Promise<{ configuration: ManagedConfiguration; canWrite: boolean }> {
-  const response = await apiClient.get<{
-    configuration: ManagedConfiguration
-    canWrite: boolean
-  }>(`/api/v1/configurations/${configurationId}`)
-  return response.data
-}
-
-export async function updateConfiguration(
-  configurationId: string,
-  input: { value?: ConfigurationValue; description?: string },
-): Promise<ManagedConfiguration> {
-  const response = await apiClient.put<{ configuration: ManagedConfiguration }>(
-    `/api/v1/configurations/${configurationId}`,
-    input,
-  )
-  return response.data.configuration
-}
-
 export type ConfigurationVersion = {
   id: string
   configurationId: string
@@ -137,7 +64,179 @@ export type ConfigurationHistorySearchResult = {
   createdAt: string
 }
 
-export async function searchConfigurationHistory(query: {
+export class ConfigurationsApi {
+  async fetchConfigurationGroups(
+    applicationId: string,
+  ): Promise<{ groups: ConfigurationGroup[]; canWrite: boolean }> {
+    const response = await apiClient.get<{
+      groups: ConfigurationGroup[]
+      canWrite: boolean
+    }>(`/api/v1/applications/${applicationId}/groups`)
+    return response.data
+  }
+
+  async createConfigurationGroup(
+    applicationId: string,
+    input: { name: string; description: string },
+  ): Promise<ConfigurationGroup> {
+    const response = await apiClient.post<{ group: ConfigurationGroup }>(
+      `/api/v1/applications/${applicationId}/groups`,
+      input,
+    )
+    return response.data.group
+  }
+
+  async fetchConfigurations(
+    applicationId: string,
+    environmentId: string,
+  ): Promise<{ configurations: ManagedConfiguration[]; canWrite: boolean }> {
+    const response = await apiClient.get<{
+      configurations: ManagedConfiguration[]
+      canWrite: boolean
+    }>(
+      `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
+    )
+    return response.data
+  }
+
+  async createConfiguration(
+    applicationId: string,
+    environmentId: string,
+    input: {
+      groupId: string
+      key: string
+      dataType: ConfigurationDataType
+      value: ConfigurationValue
+      description: string
+    },
+  ): Promise<ManagedConfiguration> {
+    const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
+      `/api/v1/applications/${applicationId}/environments/${environmentId}/configurations`,
+      input,
+    )
+    return response.data.configuration
+  }
+
+  async fetchConfiguration(
+    configurationId: string,
+  ): Promise<{ configuration: ManagedConfiguration; canWrite: boolean }> {
+    const response = await apiClient.get<{
+      configuration: ManagedConfiguration
+      canWrite: boolean
+    }>(`/api/v1/configurations/${configurationId}`)
+    return response.data
+  }
+
+  async updateConfiguration(
+    configurationId: string,
+    input: { value?: ConfigurationValue; description?: string },
+  ): Promise<ManagedConfiguration> {
+    const response = await apiClient.put<{ configuration: ManagedConfiguration }>(
+      `/api/v1/configurations/${configurationId}`,
+      input,
+    )
+    return response.data.configuration
+  }
+
+  async searchConfigurationHistory(query: {
+    applicationId: string
+    environmentId?: string
+    groupId?: string
+    q?: string
+    from?: string
+    to?: string
+  }): Promise<ConfigurationHistorySearchResult[]> {
+    const response = await apiClient.get<{
+      results: ConfigurationHistorySearchResult[]
+    }>('/api/v1/configurations/history', { params: query })
+    return response.data.results
+  }
+
+  async fetchConfigurationVersions(
+    configurationId: string,
+  ): Promise<ConfigurationVersion[]> {
+    const response = await apiClient.get<{ versions: ConfigurationVersion[] }>(
+      `/api/v1/configurations/${configurationId}/versions`,
+    )
+    return response.data.versions
+  }
+
+  async rollbackConfiguration(
+    configurationId: string,
+    version: number,
+  ): Promise<ManagedConfiguration> {
+    const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
+      `/api/v1/configurations/${configurationId}/rollback`,
+      { version },
+    )
+    return response.data.configuration
+  }
+
+  async updateConfigurationStatus(
+    configurationId: string,
+    status: 'active' | 'inactive',
+  ): Promise<ManagedConfiguration> {
+    const response = await apiClient.patch<{
+      configuration: ManagedConfiguration
+    }>(`/api/v1/configurations/${configurationId}`, { status })
+    return response.data.configuration
+  }
+}
+
+export const configurationsApi = new ConfigurationsApi()
+
+export function fetchConfigurationGroups(
+  applicationId: string,
+): Promise<{ groups: ConfigurationGroup[]; canWrite: boolean }> {
+  return configurationsApi.fetchConfigurationGroups(applicationId)
+}
+
+export function createConfigurationGroup(
+  applicationId: string,
+  input: { name: string; description: string },
+): Promise<ConfigurationGroup> {
+  return configurationsApi.createConfigurationGroup(applicationId, input)
+}
+
+export function fetchConfigurations(
+  applicationId: string,
+  environmentId: string,
+): Promise<{ configurations: ManagedConfiguration[]; canWrite: boolean }> {
+  return configurationsApi.fetchConfigurations(applicationId, environmentId)
+}
+
+export function createConfiguration(
+  applicationId: string,
+  environmentId: string,
+  input: {
+    groupId: string
+    key: string
+    dataType: ConfigurationDataType
+    value: ConfigurationValue
+    description: string
+  },
+): Promise<ManagedConfiguration> {
+  return configurationsApi.createConfiguration(
+    applicationId,
+    environmentId,
+    input,
+  )
+}
+
+export function fetchConfiguration(
+  configurationId: string,
+): Promise<{ configuration: ManagedConfiguration; canWrite: boolean }> {
+  return configurationsApi.fetchConfiguration(configurationId)
+}
+
+export function updateConfiguration(
+  configurationId: string,
+  input: { value?: ConfigurationValue; description?: string },
+): Promise<ManagedConfiguration> {
+  return configurationsApi.updateConfiguration(configurationId, input)
+}
+
+export function searchConfigurationHistory(query: {
   applicationId: string
   environmentId?: string
   groupId?: string
@@ -145,38 +244,25 @@ export async function searchConfigurationHistory(query: {
   from?: string
   to?: string
 }): Promise<ConfigurationHistorySearchResult[]> {
-  const response = await apiClient.get<{
-    results: ConfigurationHistorySearchResult[]
-  }>('/api/v1/configurations/history', { params: query })
-  return response.data.results
+  return configurationsApi.searchConfigurationHistory(query)
 }
 
-export async function fetchConfigurationVersions(
+export function fetchConfigurationVersions(
   configurationId: string,
 ): Promise<ConfigurationVersion[]> {
-  const response = await apiClient.get<{ versions: ConfigurationVersion[] }>(
-    `/api/v1/configurations/${configurationId}/versions`,
-  )
-  return response.data.versions
+  return configurationsApi.fetchConfigurationVersions(configurationId)
 }
 
-export async function rollbackConfiguration(
+export function rollbackConfiguration(
   configurationId: string,
   version: number,
 ): Promise<ManagedConfiguration> {
-  const response = await apiClient.post<{ configuration: ManagedConfiguration }>(
-    `/api/v1/configurations/${configurationId}/rollback`,
-    { version },
-  )
-  return response.data.configuration
+  return configurationsApi.rollbackConfiguration(configurationId, version)
 }
 
-export async function updateConfigurationStatus(
+export function updateConfigurationStatus(
   configurationId: string,
   status: 'active' | 'inactive',
 ): Promise<ManagedConfiguration> {
-  const response = await apiClient.patch<{
-    configuration: ManagedConfiguration
-  }>(`/api/v1/configurations/${configurationId}`, { status })
-  return response.data.configuration
+  return configurationsApi.updateConfigurationStatus(configurationId, status)
 }

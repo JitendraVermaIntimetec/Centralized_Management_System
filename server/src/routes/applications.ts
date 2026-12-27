@@ -1,26 +1,13 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import {
-  findApplicationOrThrow,
-  readRouteParam,
-} from '../http/applicationLookup.js'
-import { HttpError } from '../http/errors.js'
-import { isDuplicateKeyError } from '../http/objectId.js'
+import { readRouteParam } from '../http/applicationLookup.js'
 import { requireUser } from '../http/requireUser.js'
-import {
-  listVisibleApplications,
-  loadApplicationAccess,
-} from '../services/applicationAccess.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
-import {
-  Application,
-  applicationStatuses,
-  toPublicApplication,
-} from '../models/application.js'
-import { Membership } from '../models/membership.js'
-import { applicationRoles, User } from '../models/user.js'
+import { applicationStatuses } from '../models/application.js'
+import { applicationRoles } from '../models/user.js'
+import { applicationService } from '../services/applicationService.js'
 import { applicationConfigurationsRouter } from './applicationConfigurations.js'
 import { applicationCredentialsRouter } from './applicationCredentials.js'
 import { applicationEnvironmentsRouter } from './applicationEnvironments.js'
@@ -59,10 +46,10 @@ applicationsRouter.use(requireDatabase, requireAuth)
 
 applicationsRouter.get('/', async (request, response, next) => {
   try {
-    const applications = await listVisibleApplications(requireUser(request.user))
-    response.json({
-      applications: applications.map(toPublicApplication),
-    })
+    const applications = await applicationService.listVisible(
+      requireUser(request.user),
+    )
+    response.json({ applications })
   } catch (error) {
     next(error)
   }
@@ -71,20 +58,12 @@ applicationsRouter.get('/', async (request, response, next) => {
 applicationsRouter.post('/', requireSuperAdmin, async (request, response, next) => {
   try {
     const input = registerApplicationSchema.parse(request.body)
-    const application = await Application.create({
-      appCode: input.appCode,
-      name: input.name,
-      description: input.description ?? '',
-      status: 'active',
+    const application = await applicationService.register({
+      ...input,
       createdBy: request.user?.id,
     })
-
-    response.status(201).json({ application: toPublicApplication(application) })
+    response.status(201).json({ application })
   } catch (error) {
-    if (isDuplicateKeyError(error)) {
-      next(new HttpError(409, 'An application with this code already exists.'))
-      return
-    }
     next(error)
   }
 })
@@ -109,12 +88,11 @@ applicationsRouter.use(
 
 applicationsRouter.get('/:applicationId', async (request, response, next) => {
   try {
-    const access = await loadApplicationAccess(
+    const application = await applicationService.getForUser(
       requireUser(request.user),
       readRouteParam(request.params, 'applicationId', 'application id'),
-      'read',
     )
-    response.json({ application: toPublicApplication(access.application) })
+    response.json({ application })
   } catch (error) {
     next(error)
   }
@@ -125,23 +103,11 @@ applicationsRouter.patch(
   requireSuperAdmin,
   async (request, response, next) => {
     try {
-      const application = await findApplicationOrThrow(
+      const application = await applicationService.update(
         readRouteParam(request.params, 'applicationId', 'application id'),
+        updateApplicationSchema.parse(request.body),
       )
-      const input = updateApplicationSchema.parse(request.body)
-
-      if (input.name !== undefined) {
-        application.name = input.name
-      }
-      if (input.description !== undefined) {
-        application.description = input.description
-      }
-      if (input.status !== undefined) {
-        application.status = input.status
-      }
-
-      await application.save()
-      response.json({ application: toPublicApplication(application) })
+      response.json({ application })
     } catch (error) {
       next(error)
     }
@@ -153,43 +119,13 @@ applicationsRouter.post(
   requireSuperAdmin,
   async (request, response, next) => {
     try {
-      const application = await findApplicationOrThrow(
+      const membership = await applicationService.mapMember(
         readRouteParam(request.params, 'applicationId', 'application id'),
+        mapMemberSchema.parse(request.body),
+        request.user?.id,
       )
-      const input = mapMemberSchema.parse(request.body)
-
-      const user = await User.findOne({ email: input.email.toLowerCase() })
-      if (!user) {
-        throw new HttpError(404, 'No user exists with that email.')
-      }
-
-      const membership = await Membership.create({
-        userId: user._id,
-        applicationId: application._id,
-        role: input.role,
-        createdBy: request.user?.id,
-      })
-
-      response.status(201).json({
-        membership: {
-          applicationId: String(application._id),
-          appCode: application.appCode,
-          applicationName: application.name,
-          role: membership.role,
-          userId: String(user._id),
-          email: user.email,
-        },
-      })
+      response.status(201).json({ membership })
     } catch (error) {
-      if (isDuplicateKeyError(error)) {
-        next(
-          new HttpError(
-            409,
-            'This user is already mapped to that application.',
-          ),
-        )
-        return
-      }
       next(error)
     }
   },

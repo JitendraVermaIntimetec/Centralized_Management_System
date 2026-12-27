@@ -10,10 +10,10 @@ import {
   type SupportTicket,
 } from './api'
 import {
+  createTicketFormValidator,
   requesterEmailMaxLength,
   ticketDescriptionMaxLength,
   ticketSubjectMaxLength,
-  validateCreateTicketForm,
 } from './ticketValidation'
 
 export default function App() {
@@ -51,7 +51,7 @@ export default function App() {
 
   async function handleCreateTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const validationMessage = validateCreateTicketForm({
+    const validationMessage = createTicketFormValidator.validate({
       subject,
       description,
       requesterEmail,

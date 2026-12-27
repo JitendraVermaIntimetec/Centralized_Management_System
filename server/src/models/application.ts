@@ -12,7 +12,7 @@ export type PublicApplication = {
   createdAt: string
 }
 
-type ApplicationDocument = mongoose.Document & {
+export type ApplicationDocument = mongoose.Document & {
   appCode: string
   name: string
   description: string

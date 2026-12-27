@@ -7,12 +7,7 @@ import {
   requireLoadedApplication,
 } from '../middleware/requireApplicationAccess.js'
 import { shareGrantStatuses } from '../models/configurationShareGrant.js'
-import {
-  createShareGrantForUser,
-  listShareGrantsForUser,
-  listShareTargetsForUser,
-  updateShareGrantStatusForUser,
-} from '../services/configurationShareGrants.js'
+import { configurationShareGrantService } from '../services/configurationShareGrants.js'
 
 const createShareGrantSchema = z.object({
   targetApplicationId: z.string().trim().min(1, 'Select a target application.'),
@@ -33,7 +28,7 @@ applicationShareGrantsRouter.get(
   async (request, response, next) => {
     try {
       const { application } = requireLoadedApplication(request)
-      const targets = await listShareTargetsForUser(
+      const targets = await configurationShareGrantService.listShareTargetsForUser(
         requireUser(request.user),
         String(application._id),
       )
@@ -50,7 +45,7 @@ applicationShareGrantsRouter.get(
   async (request, response, next) => {
     try {
       const { application, canWrite } = requireLoadedApplication(request)
-      const grants = await listShareGrantsForUser(
+      const grants = await configurationShareGrantService.listShareGrantsForUser(
         requireUser(request.user),
         String(application._id),
       )
@@ -67,7 +62,7 @@ applicationShareGrantsRouter.post(
   async (request, response, next) => {
     try {
       const { application } = requireLoadedApplication(request)
-      const grant = await createShareGrantForUser(
+      const grant = await configurationShareGrantService.createShareGrantForUser(
         requireUser(request.user),
         String(application._id),
         createShareGrantSchema.parse(request.body),
@@ -85,7 +80,7 @@ applicationShareGrantsRouter.patch(
   async (request, response, next) => {
     try {
       const { application } = requireLoadedApplication(request)
-      const grant = await updateShareGrantStatusForUser(
+      const grant = await configurationShareGrantService.updateShareGrantStatusForUser(
         requireUser(request.user),
         String(application._id),
         readRouteParam(request.params, 'grantId', 'share grant id'),

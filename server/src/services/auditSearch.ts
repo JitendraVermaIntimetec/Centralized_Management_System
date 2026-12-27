@@ -1,15 +1,13 @@
 import { z } from 'zod'
 import { HttpError } from '../http/errors.js'
 import { isObjectId } from '../http/objectId.js'
-import { AuditEvent, type PublicAuditEvent } from '../models/auditEvent.js'
-import { Application } from '../models/application.js'
-import { Environment } from '../models/environment.js'
+import type { AuditEventDocument, PublicAuditEvent } from '../models/auditEvent.js'
 import type { PublicUser } from '../models/user.js'
-import {
-  listVisibleApplications,
-  loadApplicationAccess,
-} from './applicationAccess.js'
-import { toPublicAuditEvent } from './auditPresentation.js'
+import { applicationRepository } from '../repositories/applicationRepository.js'
+import { auditEventRepository } from '../repositories/auditEventRepository.js'
+import { environmentRepository } from '../repositories/environmentRepository.js'
+import { applicationAccessService } from './applicationAccess.js'
+import { auditEventPresenter } from './auditPresentation.js'
 
 export const auditExportRowLimit = 1000
 
@@ -45,248 +43,284 @@ export type AuditSearchResult = {
   total: number
 }
 
-export async function searchAuditEventsForUser(
+export class AuditSearchService {
+  async searchAuditEventsForUser(
+    user: PublicUser,
+    query: AuditSearchQuery,
+  ): Promise<AuditSearchResult> {
+    const filter = await this.auditSearchFilter(user, query)
+    const [events, total] = await Promise.all([
+      auditEventRepository.findPage(
+        filter,
+        (query.page - 1) * query.pageSize,
+        query.pageSize,
+      ),
+      auditEventRepository.count(filter),
+    ])
+
+    return {
+      events: await this.presentAuditEvents(events),
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+    }
+  }
+
+  async getAuditEventForUser(
+    user: PublicUser,
+    auditEventId: string,
+  ): Promise<PublicAuditEvent> {
+    if (!isObjectId(auditEventId)) {
+      throw new HttpError(400, 'Enter a valid audit event id.')
+    }
+
+    const event = await auditEventRepository.findById(auditEventId)
+    if (!event) {
+      throw new HttpError(404, 'Audit event was not found.')
+    }
+
+    await applicationAccessService.loadApplicationAccess(
+      user,
+      String(event.applicationId),
+      'read',
+    )
+    const [presented] = await this.presentAuditEvents([event])
+    if (!presented) {
+      throw new HttpError(404, 'Audit event was not found.')
+    }
+
+    return presented
+  }
+
+  async exportAuditEventsForUser(
+    user: PublicUser,
+    query: AuditSearchQuery,
+  ): Promise<string> {
+    if (!query.applicationId) {
+      throw new HttpError(400, 'Select an application to export audit events.')
+    }
+
+    const filter = await this.auditSearchFilter(user, query)
+    const total = await auditEventRepository.count(filter)
+    if (total > auditExportRowLimit) {
+      throw new HttpError(
+        400,
+        'Narrow your filters to export 1000 or fewer audit events.',
+      )
+    }
+
+    const events = await auditEventRepository.findForExport(
+      filter,
+      auditExportRowLimit,
+    )
+    const presented = await this.presentAuditEvents(events)
+    await this.recordAuditExport(user, query.applicationId, presented.length)
+
+    return this.toAuditCsv(presented)
+  }
+
+  private async auditSearchFilter(user: PublicUser, query: AuditSearchQuery) {
+    const filter: Record<string, unknown> = {
+      ...this.eventTimeFilter(query),
+    }
+
+    if (query.applicationId) {
+      await applicationAccessService.loadApplicationAccess(
+        user,
+        query.applicationId,
+        'read',
+      )
+      filter.applicationId = query.applicationId
+    } else if (user.role !== 'super_admin') {
+      throw new HttpError(400, 'Select an application to search audit events.')
+    } else {
+      const applications =
+        await applicationAccessService.listVisibleApplications(user)
+      filter.applicationId = {
+        $in: applications.map((application) => application._id),
+      }
+    }
+
+    if (query.environmentId) {
+      if (!isObjectId(query.environmentId)) {
+        throw new HttpError(400, 'Enter a valid environment id.')
+      }
+      filter.environmentId = query.environmentId
+    }
+
+    if (query.actorId?.trim()) {
+      filter['actor.id'] = query.actorId.trim()
+    }
+    if (query.action?.trim()) {
+      filter.action = query.action.trim()
+    }
+    if (query.entityType?.trim()) {
+      filter['entity.type'] = query.entityType.trim()
+    }
+    if (query.entityId?.trim()) {
+      filter['entity.id'] = query.entityId.trim()
+    }
+    if (query.correlationId?.trim()) {
+      filter['context.requestId'] = query.correlationId.trim()
+    }
+
+    return filter
+  }
+
+  private eventTimeFilter(query: AuditSearchQuery) {
+    const eventTime: { $gte?: Date; $lte?: Date } = {}
+    if (query.from) {
+      eventTime.$gte = this.parseAuditDate(query.from)
+    }
+    if (query.to) {
+      eventTime.$lte = this.parseAuditDate(query.to)
+    }
+
+    return Object.keys(eventTime).length > 0 ? { eventTime } : {}
+  }
+
+  private parseAuditDate(value: string): Date {
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) {
+      throw new HttpError(400, 'Enter a valid audit date.')
+    }
+
+    return parsed
+  }
+
+  private async presentAuditEvents(
+    events: AuditEventDocument[],
+  ): Promise<PublicAuditEvent[]> {
+    const applicationIds = [
+      ...new Set(events.map((event) => String(event.applicationId))),
+    ]
+    const environmentIds = [
+      ...new Set(
+        events
+          .map((event) => (event.environmentId ? String(event.environmentId) : ''))
+          .filter((environmentId) => environmentId.length > 0),
+      ),
+    ]
+    const [applications, environments] = await Promise.all([
+      applicationRepository.findByIds(applicationIds),
+      environmentRepository.findByIds(environmentIds),
+    ])
+    const applicationsById = new Map(
+      applications.map((application) => [String(application._id), application]),
+    )
+    const environmentNames = new Map(
+      environments.map((environment) => [
+        String(environment._id),
+        environment.name,
+      ]),
+    )
+
+    return events.flatMap((event) => {
+      const application = applicationsById.get(String(event.applicationId))
+      if (!application) {
+        return []
+      }
+
+      return [
+        auditEventPresenter.toPublic(
+          event,
+          application,
+          event.environmentId
+            ? (environmentNames.get(String(event.environmentId)) ?? '')
+            : '',
+        ),
+      ]
+    })
+  }
+
+  private async recordAuditExport(
+    user: PublicUser,
+    applicationId: string,
+    exportedCount: number,
+  ): Promise<void> {
+    await auditEventRepository.create({
+      eventId: `cms-export-${user.id}-${Date.now()}`,
+      applicationId,
+      environmentId: null,
+      actor: { id: user.id, type: 'USER' },
+      action: 'EXPORT',
+      category: 'ACCESS',
+      entity: { type: 'AUDIT_EXPORT', id: applicationId },
+      summary: `Exported ${exportedCount} audit events`,
+      changes: {},
+      context: {},
+      eventTime: new Date(),
+      receivedAt: new Date(),
+    })
+  }
+
+  private toAuditCsv(events: PublicAuditEvent[]): string {
+    const header = [
+      'eventTime',
+      'receivedAt',
+      'application',
+      'environment',
+      'eventId',
+      'actorId',
+      'actorType',
+      'action',
+      'category',
+      'entityType',
+      'entityId',
+      'summary',
+      'correlationId',
+    ]
+    const rows = events.map((event) =>
+      [
+        event.eventTime,
+        event.receivedAt,
+        event.appCode,
+        event.environmentName,
+        event.eventId,
+        event.actor.id,
+        event.actor.type,
+        event.action,
+        event.category,
+        event.entity.type,
+        event.entity.id,
+        event.summary,
+        event.context.requestId ?? '',
+      ]
+        .map((value) => this.csvCell(value))
+        .join(','),
+    )
+
+    return [header.join(','), ...rows].join('\n')
+  }
+
+  private csvCell(value: string): string {
+    const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
+    if (/[",\n\r]/.test(sanitized)) {
+      return `"${sanitized.replaceAll('"', '""')}"`
+    }
+    return sanitized
+  }
+}
+
+export const auditSearchService = new AuditSearchService()
+
+export function searchAuditEventsForUser(
   user: PublicUser,
   query: AuditSearchQuery,
 ): Promise<AuditSearchResult> {
-  const filter = await auditSearchFilter(user, query)
-  const [events, total] = await Promise.all([
-    AuditEvent.find(filter)
-      .sort({ eventTime: -1 })
-      .skip((query.page - 1) * query.pageSize)
-      .limit(query.pageSize),
-    AuditEvent.countDocuments(filter),
-  ])
-
-  return {
-    events: await presentAuditEvents(events),
-    page: query.page,
-    pageSize: query.pageSize,
-    total,
-  }
+  return auditSearchService.searchAuditEventsForUser(user, query)
 }
 
-export async function getAuditEventForUser(
+export function getAuditEventForUser(
   user: PublicUser,
   auditEventId: string,
 ): Promise<PublicAuditEvent> {
-  if (!isObjectId(auditEventId)) {
-    throw new HttpError(400, 'Enter a valid audit event id.')
-  }
-
-  const event = await AuditEvent.findById(auditEventId)
-  if (!event) {
-    throw new HttpError(404, 'Audit event was not found.')
-  }
-
-  await loadApplicationAccess(user, String(event.applicationId), 'read')
-  const [presented] = await presentAuditEvents([event])
-  if (!presented) {
-    throw new HttpError(404, 'Audit event was not found.')
-  }
-
-  return presented
+  return auditSearchService.getAuditEventForUser(user, auditEventId)
 }
 
-export async function exportAuditEventsForUser(
+export function exportAuditEventsForUser(
   user: PublicUser,
   query: AuditSearchQuery,
 ): Promise<string> {
-  if (!query.applicationId) {
-    throw new HttpError(400, 'Select an application to export audit events.')
-  }
-
-  const filter = await auditSearchFilter(user, query)
-  const total = await AuditEvent.countDocuments(filter)
-  if (total > auditExportRowLimit) {
-    throw new HttpError(
-      400,
-      'Narrow your filters to export 1000 or fewer audit events.',
-    )
-  }
-
-  const events = await AuditEvent.find(filter)
-    .sort({ eventTime: -1 })
-    .limit(auditExportRowLimit)
-  const presented = await presentAuditEvents(events)
-  await recordAuditExport(user, query.applicationId, presented.length)
-
-  return toAuditCsv(presented)
-}
-
-async function auditSearchFilter(user: PublicUser, query: AuditSearchQuery) {
-  const filter: Record<string, unknown> = {
-    ...eventTimeFilter(query),
-  }
-
-  if (query.applicationId) {
-    await loadApplicationAccess(user, query.applicationId, 'read')
-    filter.applicationId = query.applicationId
-  } else if (user.role !== 'super_admin') {
-    throw new HttpError(400, 'Select an application to search audit events.')
-  } else {
-    const applications = await listVisibleApplications(user)
-    filter.applicationId = {
-      $in: applications.map((application) => application._id),
-    }
-  }
-
-  if (query.environmentId) {
-    if (!isObjectId(query.environmentId)) {
-      throw new HttpError(400, 'Enter a valid environment id.')
-    }
-    filter.environmentId = query.environmentId
-  }
-
-  if (query.actorId?.trim()) {
-    filter['actor.id'] = query.actorId.trim()
-  }
-  if (query.action?.trim()) {
-    filter.action = query.action.trim()
-  }
-  if (query.entityType?.trim()) {
-    filter['entity.type'] = query.entityType.trim()
-  }
-  if (query.entityId?.trim()) {
-    filter['entity.id'] = query.entityId.trim()
-  }
-  if (query.correlationId?.trim()) {
-    filter['context.requestId'] = query.correlationId.trim()
-  }
-
-  return filter
-}
-
-function eventTimeFilter(query: AuditSearchQuery) {
-  const eventTime: { $gte?: Date; $lte?: Date } = {}
-  if (query.from) {
-    eventTime.$gte = parseAuditDate(query.from)
-  }
-  if (query.to) {
-    eventTime.$lte = parseAuditDate(query.to)
-  }
-
-  return Object.keys(eventTime).length > 0 ? { eventTime } : {}
-}
-
-function parseAuditDate(value: string): Date {
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) {
-    throw new HttpError(400, 'Enter a valid audit date.')
-  }
-
-  return parsed
-}
-
-async function presentAuditEvents(
-  events: Array<InstanceType<typeof AuditEvent>>,
-): Promise<PublicAuditEvent[]> {
-  const applicationIds = [
-    ...new Set(events.map((event) => String(event.applicationId))),
-  ]
-  const environmentIds = [
-    ...new Set(
-      events
-        .map((event) => (event.environmentId ? String(event.environmentId) : ''))
-        .filter((environmentId) => environmentId.length > 0),
-    ),
-  ]
-  const [applications, environments] = await Promise.all([
-    Application.find({ _id: { $in: applicationIds } }),
-    Environment.find({ _id: { $in: environmentIds } }),
-  ])
-  const applicationsById = new Map(
-    applications.map((application) => [String(application._id), application]),
-  )
-  const environmentNames = new Map(
-    environments.map((environment) => [
-      String(environment._id),
-      environment.name,
-    ]),
-  )
-
-  return events.flatMap((event) => {
-    const application = applicationsById.get(String(event.applicationId))
-    if (!application) {
-      return []
-    }
-
-    return [
-      toPublicAuditEvent(
-        event,
-        application,
-        event.environmentId
-          ? (environmentNames.get(String(event.environmentId)) ?? '')
-          : '',
-      ),
-    ]
-  })
-}
-
-async function recordAuditExport(
-  user: PublicUser,
-  applicationId: string,
-  exportedCount: number,
-): Promise<void> {
-  await AuditEvent.create({
-    eventId: `cms-export-${user.id}-${Date.now()}`,
-    applicationId,
-    environmentId: null,
-    actor: { id: user.id, type: 'USER' },
-    action: 'EXPORT',
-    category: 'ACCESS',
-    entity: { type: 'AUDIT_EXPORT', id: applicationId },
-    summary: `Exported ${exportedCount} audit events`,
-    changes: {},
-    context: {},
-    eventTime: new Date(),
-    receivedAt: new Date(),
-  })
-}
-
-function toAuditCsv(events: PublicAuditEvent[]): string {
-  const header = [
-    'eventTime',
-    'receivedAt',
-    'application',
-    'environment',
-    'eventId',
-    'actorId',
-    'actorType',
-    'action',
-    'category',
-    'entityType',
-    'entityId',
-    'summary',
-    'correlationId',
-  ]
-  const rows = events.map((event) =>
-    [
-      event.eventTime,
-      event.receivedAt,
-      event.appCode,
-      event.environmentName,
-      event.eventId,
-      event.actor.id,
-      event.actor.type,
-      event.action,
-      event.category,
-      event.entity.type,
-      event.entity.id,
-      event.summary,
-      event.context.requestId ?? '',
-    ]
-      .map(csvCell)
-      .join(','),
-  )
-
-  return [header.join(','), ...rows].join('\n')
-}
-
-function csvCell(value: string): string {
-  const sanitized = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
-  if (/[",\n\r]/.test(sanitized)) {
-    return `"${sanitized.replaceAll('"', '""')}"`
-  }
-  return sanitized
+  return auditSearchService.exportAuditEventsForUser(user, query)
 }

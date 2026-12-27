@@ -1,17 +1,12 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import {
-  findApplicationOrThrow,
-  readRouteParam,
-} from '../http/applicationLookup.js'
-import { HttpError } from '../http/errors.js'
-import { isDuplicateKeyError } from '../http/objectId.js'
+import { readRouteParam } from '../http/applicationLookup.js'
 import {
   requireApplicationAccess,
   requireLoadedApplication,
 } from '../middleware/requireApplicationAccess.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
-import { Environment, toPublicEnvironment } from '../models/environment.js'
+import { environmentService } from '../services/environmentService.js'
 
 const createEnvironmentSchema = z.object({
   name: z.string().trim().min(1, 'Environment name is required.'),
@@ -25,13 +20,11 @@ applicationEnvironmentsRouter.get(
   async (request, response, next) => {
     try {
       const { application } = requireLoadedApplication(request)
-      const environments = await Environment.find({
-        applicationId: application._id,
-      }).sort({ name: 1 })
+      const environments = await environmentService.listForApplication(
+        application._id,
+      )
 
-      response.json({
-        environments: environments.map(toPublicEnvironment),
-      })
+      response.json({ environments })
     } catch (error) {
       next(error)
     }
@@ -43,29 +36,14 @@ applicationEnvironmentsRouter.post(
   requireSuperAdmin,
   async (request, response, next) => {
     try {
-      const application = await findApplicationOrThrow(
-        readRouteParam(request.params, 'applicationId', 'application id'),
-      )
       const input = createEnvironmentSchema.parse(request.body)
-      const environment = await Environment.create({
-        applicationId: application._id,
-        name: input.name,
-        status: 'active',
-      })
+      const environment = await environmentService.create(
+        readRouteParam(request.params, 'applicationId', 'application id'),
+        input.name,
+      )
 
-      response
-        .status(201)
-        .json({ environment: toPublicEnvironment(environment) })
+      response.status(201).json({ environment })
     } catch (error) {
-      if (isDuplicateKeyError(error)) {
-        next(
-          new HttpError(
-            409,
-            'An environment with this name already exists for the application.',
-          ),
-        )
-        return
-      }
       next(error)
     }
   },

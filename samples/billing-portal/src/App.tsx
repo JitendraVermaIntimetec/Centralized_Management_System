@@ -11,7 +11,7 @@ import {
 } from './api'
 import {
   customerNameMaxLength,
-  validateIssueInvoiceForm,
+  issueInvoiceFormValidator,
 } from './invoiceValidation'
 
 export default function App() {
@@ -48,7 +48,10 @@ export default function App() {
 
   async function handleIssueInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const validationMessage = validateIssueInvoiceForm({ customerName, amount })
+    const validationMessage = issueInvoiceFormValidator.validate({
+      customerName,
+      amount,
+    })
     if (validationMessage) {
       setErrorMessage(validationMessage)
       return

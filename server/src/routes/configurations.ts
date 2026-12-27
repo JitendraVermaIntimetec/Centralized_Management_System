@@ -5,17 +5,8 @@ import { requireUser } from '../http/requireUser.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
 import { configurationStatuses } from '../models/configuration.js'
-import {
-  assertRollbackVersion,
-  listConfigurationVersionsForUser,
-  searchConfigurationHistoryForUser,
-} from '../services/configurationHistory.js'
-import {
-  getConfigurationForUser,
-  rollbackConfigurationForUser,
-  updateConfigurationForUser,
-  updateConfigurationStatusForUser,
-} from '../services/configurations.js'
+import { configurationHistoryService } from '../services/configurationHistory.js'
+import { configurationService } from '../services/configurations.js'
 
 const updateConfigurationSchema = z.object({
   value: z.unknown().optional(),
@@ -47,7 +38,7 @@ configurationsRouter.use(requireDatabase, requireAuth)
 
 configurationsRouter.get('/history', async (request, response, next) => {
   try {
-    const results = await searchConfigurationHistoryForUser(
+    const results = await configurationHistoryService.searchConfigurationHistoryForUser(
       requireUser(request.user),
       searchConfigurationHistorySchema.parse(request.query),
     )
@@ -62,7 +53,7 @@ configurationsRouter.get(
   '/:configurationId',
   async (request, response, next) => {
     try {
-      const result = await getConfigurationForUser(
+      const result = await configurationService.getConfigurationForUser(
         requireUser(request.user),
         readRouteParam(request.params, 'configurationId', 'configuration id'),
       )
@@ -78,7 +69,7 @@ configurationsRouter.get(
   '/:configurationId/versions',
   async (request, response, next) => {
     try {
-      const versions = await listConfigurationVersionsForUser(
+      const versions = await configurationHistoryService.listConfigurationVersionsForUser(
         requireUser(request.user),
         readRouteParam(request.params, 'configurationId', 'configuration id'),
       )
@@ -95,10 +86,10 @@ configurationsRouter.post(
   async (request, response, next) => {
     try {
       const body = rollbackConfigurationSchema.parse(request.body)
-      const configuration = await rollbackConfigurationForUser(
+      const configuration = await configurationService.rollbackConfigurationForUser(
         requireUser(request.user),
         readRouteParam(request.params, 'configurationId', 'configuration id'),
-        assertRollbackVersion(body.version),
+        configurationHistoryService.assertRollbackVersion(body.version),
         body.changeReason,
       )
 
@@ -111,7 +102,7 @@ configurationsRouter.post(
 
 configurationsRouter.put('/:configurationId', async (request, response, next) => {
   try {
-    const configuration = await updateConfigurationForUser(
+    const configuration = await configurationService.updateConfigurationForUser(
       requireUser(request.user),
       readRouteParam(request.params, 'configurationId', 'configuration id'),
       updateConfigurationSchema.parse(request.body),
@@ -127,7 +118,7 @@ configurationsRouter.patch(
   '/:configurationId',
   async (request, response, next) => {
     try {
-      const configuration = await updateConfigurationStatusForUser(
+      const configuration = await configurationService.updateConfigurationStatusForUser(
         requireUser(request.user),
         readRouteParam(request.params, 'configurationId', 'configuration id'),
         updateConfigurationStatusSchema.parse(request.body).status,

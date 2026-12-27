@@ -34,35 +34,143 @@ export type IssuedCredential = {
   secret: string
 }
 
-export async function fetchApplications(): Promise<RegisteredApplication[]> {
-  const response = await apiClient.get<{ applications: RegisteredApplication[] }>(
-    '/api/v1/applications',
-  )
-  return response.data.applications
+export class ApplicationsApi {
+  async fetchApplications(): Promise<RegisteredApplication[]> {
+    const response = await apiClient.get<{ applications: RegisteredApplication[] }>(
+      '/api/v1/applications',
+    )
+    return response.data.applications
+  }
+
+  async fetchApplication(
+    applicationId: string,
+  ): Promise<RegisteredApplication> {
+    const response = await apiClient.get<{ application: RegisteredApplication }>(
+      `/api/v1/applications/${applicationId}`,
+    )
+    return response.data.application
+  }
+
+  async registerApplication(input: {
+    appCode: string
+    name: string
+    description: string
+  }): Promise<RegisteredApplication> {
+    const response = await apiClient.post<{ application: RegisteredApplication }>(
+      '/api/v1/applications',
+      input,
+    )
+    return response.data.application
+  }
+
+  async updateApplication(
+    applicationId: string,
+    input: {
+      name?: string
+      description?: string
+      status?: 'active' | 'inactive'
+    },
+  ): Promise<RegisteredApplication> {
+    const response = await apiClient.patch<{ application: RegisteredApplication }>(
+      `/api/v1/applications/${applicationId}`,
+      input,
+    )
+    return response.data.application
+  }
+
+  async fetchEnvironments(
+    applicationId: string,
+  ): Promise<ApplicationEnvironment[]> {
+    const response = await apiClient.get<{ environments: ApplicationEnvironment[] }>(
+      `/api/v1/applications/${applicationId}/environments`,
+    )
+    return response.data.environments
+  }
+
+  async createEnvironment(
+    applicationId: string,
+    name: string,
+  ): Promise<ApplicationEnvironment> {
+    const response = await apiClient.post<{ environment: ApplicationEnvironment }>(
+      `/api/v1/applications/${applicationId}/environments`,
+      { name },
+    )
+    return response.data.environment
+  }
+
+  async fetchCredentials(
+    applicationId: string,
+  ): Promise<ApplicationCredential[]> {
+    const response = await apiClient.get<{ credentials: ApplicationCredential[] }>(
+      `/api/v1/applications/${applicationId}/credentials`,
+    )
+    return response.data.credentials
+  }
+
+  async issueCredential(
+    applicationId: string,
+    input: { environmentIds: string[]; expiresAt?: string },
+  ): Promise<IssuedCredential> {
+    const response = await apiClient.post<IssuedCredential>(
+      `/api/v1/applications/${applicationId}/credentials`,
+      input,
+    )
+    return response.data
+  }
+
+  async rotateCredential(
+    applicationId: string,
+    credentialId: string,
+  ): Promise<IssuedCredential> {
+    const response = await apiClient.post<IssuedCredential>(
+      `/api/v1/applications/${applicationId}/credentials/${credentialId}/rotate`,
+    )
+    return response.data
+  }
+
+  async revokeCredential(
+    applicationId: string,
+    credentialId: string,
+  ): Promise<ApplicationCredential> {
+    const response = await apiClient.post<{ credential: ApplicationCredential }>(
+      `/api/v1/applications/${applicationId}/credentials/${credentialId}/revoke`,
+    )
+    return response.data.credential
+  }
+
+  async mapUserToApplication(input: {
+    applicationId: string
+    email: string
+    role: ApplicationRole
+  }): Promise<void> {
+    await apiClient.post(`/api/v1/applications/${input.applicationId}/members`, {
+      email: input.email,
+      role: input.role,
+    })
+  }
 }
 
-export async function fetchApplication(
+export const applicationsApi = new ApplicationsApi()
+
+export function fetchApplications(): Promise<RegisteredApplication[]> {
+  return applicationsApi.fetchApplications()
+}
+
+export function fetchApplication(
   applicationId: string,
 ): Promise<RegisteredApplication> {
-  const response = await apiClient.get<{ application: RegisteredApplication }>(
-    `/api/v1/applications/${applicationId}`,
-  )
-  return response.data.application
+  return applicationsApi.fetchApplication(applicationId)
 }
 
-export async function registerApplication(input: {
+export function registerApplication(input: {
   appCode: string
   name: string
   description: string
 }): Promise<RegisteredApplication> {
-  const response = await apiClient.post<{ application: RegisteredApplication }>(
-    '/api/v1/applications',
-    input,
-  )
-  return response.data.application
+  return applicationsApi.registerApplication(input)
 }
 
-export async function updateApplication(
+export function updateApplication(
   applicationId: string,
   input: {
     name?: string
@@ -70,80 +178,53 @@ export async function updateApplication(
     status?: 'active' | 'inactive'
   },
 ): Promise<RegisteredApplication> {
-  const response = await apiClient.patch<{ application: RegisteredApplication }>(
-    `/api/v1/applications/${applicationId}`,
-    input,
-  )
-  return response.data.application
+  return applicationsApi.updateApplication(applicationId, input)
 }
 
-export async function fetchEnvironments(
+export function fetchEnvironments(
   applicationId: string,
 ): Promise<ApplicationEnvironment[]> {
-  const response = await apiClient.get<{ environments: ApplicationEnvironment[] }>(
-    `/api/v1/applications/${applicationId}/environments`,
-  )
-  return response.data.environments
+  return applicationsApi.fetchEnvironments(applicationId)
 }
 
-export async function createEnvironment(
+export function createEnvironment(
   applicationId: string,
   name: string,
 ): Promise<ApplicationEnvironment> {
-  const response = await apiClient.post<{ environment: ApplicationEnvironment }>(
-    `/api/v1/applications/${applicationId}/environments`,
-    { name },
-  )
-  return response.data.environment
+  return applicationsApi.createEnvironment(applicationId, name)
 }
 
-export async function fetchCredentials(
+export function fetchCredentials(
   applicationId: string,
 ): Promise<ApplicationCredential[]> {
-  const response = await apiClient.get<{ credentials: ApplicationCredential[] }>(
-    `/api/v1/applications/${applicationId}/credentials`,
-  )
-  return response.data.credentials
+  return applicationsApi.fetchCredentials(applicationId)
 }
 
-export async function issueCredential(
+export function issueCredential(
   applicationId: string,
   input: { environmentIds: string[]; expiresAt?: string },
 ): Promise<IssuedCredential> {
-  const response = await apiClient.post<IssuedCredential>(
-    `/api/v1/applications/${applicationId}/credentials`,
-    input,
-  )
-  return response.data
+  return applicationsApi.issueCredential(applicationId, input)
 }
 
-export async function rotateCredential(
+export function rotateCredential(
   applicationId: string,
   credentialId: string,
 ): Promise<IssuedCredential> {
-  const response = await apiClient.post<IssuedCredential>(
-    `/api/v1/applications/${applicationId}/credentials/${credentialId}/rotate`,
-  )
-  return response.data
+  return applicationsApi.rotateCredential(applicationId, credentialId)
 }
 
-export async function revokeCredential(
+export function revokeCredential(
   applicationId: string,
   credentialId: string,
 ): Promise<ApplicationCredential> {
-  const response = await apiClient.post<{ credential: ApplicationCredential }>(
-    `/api/v1/applications/${applicationId}/credentials/${credentialId}/revoke`,
-  )
-  return response.data.credential
+  return applicationsApi.revokeCredential(applicationId, credentialId)
 }
 
-export async function mapUserToApplication(input: {
+export function mapUserToApplication(input: {
   applicationId: string
   email: string
   role: ApplicationRole
 }): Promise<void> {
-  await apiClient.post(`/api/v1/applications/${input.applicationId}/members`, {
-    email: input.email,
-    role: input.role,
-  })
+  return applicationsApi.mapUserToApplication(input)
 }

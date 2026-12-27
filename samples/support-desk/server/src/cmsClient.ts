@@ -41,103 +41,98 @@ export class CmsRequestError extends Error {
   }
 }
 
-export async function fetchCmsConnection(
-  config: SampleAppConfig,
-): Promise<CmsConnection> {
-  return cmsRequest<CmsConnection>(config, '/api/v1/integration/connection')
-}
+export class CmsClient {
+  constructor(private readonly config: SampleAppConfig) {}
 
-export async function fetchCmsConfigurations(
-  config: SampleAppConfig,
-): Promise<CmsConfigurationSnapshot> {
-  const path = `/api/v1/applications/${encodeURIComponent(config.appCode)}/environments/${encodeURIComponent(config.environment)}/configurations`
-  return cmsRequest<CmsConfigurationSnapshot>(config, path)
-}
-
-export async function submitCmsAuditEvent(
-  config: SampleAppConfig,
-  event: CmsAuditEventInput,
-): Promise<{ event: { eventId: string }; duplicate: boolean }> {
-  return cmsRequest(config, '/api/v1/audit-events', {
-    method: 'POST',
-    body: JSON.stringify(event),
-  })
-}
-
-export function readConfigurationValue(
-  snapshot: CmsConfigurationSnapshot,
-  key: string,
-): unknown {
-  for (const group of Object.values(snapshot.groups)) {
-    if (Object.hasOwn(group, key)) {
-      return group[key]
-    }
+  fetchConnection(): Promise<CmsConnection> {
+    return this.request<CmsConnection>('/api/v1/integration/connection')
   }
 
-  for (const [qualifiedKey, value] of Object.entries(snapshot.configurations)) {
-    if (qualifiedKey === key || qualifiedKey.endsWith(`.${key}`)) {
-      return value
-    }
+  fetchConfigurations(): Promise<CmsConfigurationSnapshot> {
+    const path = `/api/v1/applications/${encodeURIComponent(this.config.appCode)}/environments/${encodeURIComponent(this.config.environment)}/configurations`
+    return this.request<CmsConfigurationSnapshot>(path)
   }
 
-  return undefined
-}
-
-export function publicConfigurationValues(
-  snapshot: CmsConfigurationSnapshot,
-): Record<string, unknown> {
-  const values: Record<string, unknown> = {}
-
-  for (const [qualifiedKey, value] of Object.entries(snapshot.configurations)) {
-    const key = qualifiedKey.includes('.')
-      ? qualifiedKey.slice(qualifiedKey.indexOf('.') + 1)
-      : qualifiedKey
-    values[key] = isSecretConfigurationKey(key) ? 'configured' : value
-  }
-
-  return values
-}
-
-function isSecretConfigurationKey(key: string): boolean {
-  return /(secret|password|token|credential|private[_-]?key|api[_-]?key|_key$)/i.test(
-    key,
-  )
-}
-
-async function cmsRequest<T>(
-  config: SampleAppConfig,
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(`${config.cmsBaseUrl}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${config.apiSecret}`,
-        'Content-Type': 'application/json',
-        ...(init.headers ?? {}),
-      },
+  submitAuditEvent(
+    event: CmsAuditEventInput,
+  ): Promise<{ event: { eventId: string }; duplicate: boolean }> {
+    return this.request('/api/v1/audit-events', {
+      method: 'POST',
+      body: JSON.stringify(event),
     })
-  } catch {
-    throw new CmsRequestError(503, 'CMS is unreachable.')
   }
 
-  const payload = (await response.json().catch(() => null)) as
-    | T
-    | { error?: { message?: string } }
-    | null
+  readConfigurationValue(
+    snapshot: CmsConfigurationSnapshot,
+    key: string,
+  ): unknown {
+    for (const group of Object.values(snapshot.groups)) {
+      if (Object.hasOwn(group, key)) {
+        return group[key]
+      }
+    }
 
-  if (!response.ok) {
-    const message =
-      payload &&
-      typeof payload === 'object' &&
-      'error' in payload &&
-      typeof payload.error?.message === 'string'
-        ? payload.error.message
-        : 'CMS request failed.'
-    throw new CmsRequestError(response.status, message)
+    for (const [qualifiedKey, value] of Object.entries(snapshot.configurations)) {
+      if (qualifiedKey === key || qualifiedKey.endsWith(`.${key}`)) {
+        return value
+      }
+    }
+
+    return undefined
   }
 
-  return payload as T
+  publicConfigurationValues(
+    snapshot: CmsConfigurationSnapshot,
+  ): Record<string, unknown> {
+    const values: Record<string, unknown> = {}
+
+    for (const [qualifiedKey, value] of Object.entries(snapshot.configurations)) {
+      const key = qualifiedKey.includes('.')
+        ? qualifiedKey.slice(qualifiedKey.indexOf('.') + 1)
+        : qualifiedKey
+      values[key] = this.isSecretConfigurationKey(key) ? 'configured' : value
+    }
+
+    return values
+  }
+
+  private isSecretConfigurationKey(key: string): boolean {
+    return /(secret|password|token|credential|private[_-]?key|api[_-]?key|_key$)/i.test(
+      key,
+    )
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let response: Response
+    try {
+      response = await fetch(`${this.config.cmsBaseUrl}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${this.config.apiSecret}`,
+          'Content-Type': 'application/json',
+          ...(init.headers ?? {}),
+        },
+      })
+    } catch {
+      throw new CmsRequestError(503, 'CMS is unreachable.')
+    }
+
+    const payload = (await response.json().catch(() => null)) as
+      | T
+      | { error?: { message?: string } }
+      | null
+
+    if (!response.ok) {
+      const message =
+        payload &&
+        typeof payload === 'object' &&
+        'error' in payload &&
+        typeof payload.error?.message === 'string'
+          ? payload.error.message
+          : 'CMS request failed.'
+      throw new CmsRequestError(response.status, message)
+    }
+
+    return payload as T
+  }
 }

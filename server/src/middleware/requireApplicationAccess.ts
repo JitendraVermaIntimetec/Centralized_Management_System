@@ -3,7 +3,7 @@ import { readRouteParam } from '../http/applicationLookup.js'
 import { HttpError } from '../http/errors.js'
 import { requireUser } from '../http/requireUser.js'
 import {
-  loadApplicationAccess,
+  applicationAccessService,
   type ApplicationAccess,
 } from '../services/applicationAccess.js'
 
@@ -22,7 +22,7 @@ export function requireApplicationAccess(access: 'read' | 'write') {
     next: NextFunction,
   ): Promise<void> => {
     try {
-      request.applicationAccess = await loadApplicationAccess(
+      request.applicationAccess = await applicationAccessService.loadApplicationAccess(
         requireUser(request.user),
         readRouteParam(request.params, 'applicationId', 'application id'),
         access,

@@ -17,21 +17,39 @@ export type ManagedUser = {
   memberships: UserMembership[]
 }
 
-export async function fetchUsers(): Promise<ManagedUser[]> {
-  const response = await apiClient.get<{ users: ManagedUser[] }>('/api/v1/users')
-  return response.data.users
+export class UsersApi {
+  async fetchUsers(): Promise<ManagedUser[]> {
+    const response = await apiClient.get<{ users: ManagedUser[] }>('/api/v1/users')
+    return response.data.users
+  }
+
+  async createUser(input: {
+    name: string
+    email: string
+    password: string
+    role: ApplicationRole
+    applicationId: string
+  }): Promise<ManagedUser> {
+    const response = await apiClient.post<{ user: ManagedUser }>(
+      '/api/v1/users',
+      input,
+    )
+    return response.data.user
+  }
 }
 
-export async function createUser(input: {
+export const usersApi = new UsersApi()
+
+export function fetchUsers(): Promise<ManagedUser[]> {
+  return usersApi.fetchUsers()
+}
+
+export function createUser(input: {
   name: string
   email: string
   password: string
   role: ApplicationRole
   applicationId: string
 }): Promise<ManagedUser> {
-  const response = await apiClient.post<{ user: ManagedUser }>(
-    '/api/v1/users',
-    input,
-  )
-  return response.data.user
+  return usersApi.createUser(input)
 }

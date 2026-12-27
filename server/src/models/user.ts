@@ -24,7 +24,7 @@ export type PublicUser = {
   status: UserStatus
 }
 
-type UserDocument = mongoose.Document & {
+export type UserDocument = mongoose.Document & {
   name: string
   email: string
   passwordHash: string

@@ -1,18 +1,10 @@
 import { Router } from 'express'
 import { rateLimit } from 'express-rate-limit'
 import { z } from 'zod'
-import { hashPassword, passwordMatches } from '../auth/password.js'
-import {
-  clearSessionCookie,
-  createSessionToken,
-  setSessionCookie,
-} from '../auth/session.js'
-import { HttpError } from '../http/errors.js'
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
-import { toPublicUser, User } from '../models/user.js'
+import { authService } from '../services/authService.js'
 
-const loginFailureMessage = 'Email or password is incorrect.'
 const minimumPasswordLength = 8
 
 const signupSchema = z.object({
@@ -42,8 +34,7 @@ authRouter.use(authRateLimit)
 
 authRouter.get('/signup-status', requireDatabase, async (_request, response, next) => {
   try {
-    const userCount = await User.countDocuments()
-    response.json({ signupOpen: userCount === 0 })
+    response.json({ signupOpen: await authService.isSignupOpen() })
   } catch (error) {
     next(error)
   }
@@ -51,29 +42,9 @@ authRouter.get('/signup-status', requireDatabase, async (_request, response, nex
 
 authRouter.post('/signup', requireDatabase, async (request, response, next) => {
   try {
-    const input = signupSchema.parse(request.body)
-    const userCount = await User.countDocuments()
-    if (userCount > 0) {
-      throw new HttpError(
-        403,
-        'Signup is closed. Ask a Super Admin to create your account.',
-      )
-    }
-
-    const user = await User.create({
-      name: input.name,
-      email: input.email,
-      passwordHash: await hashPassword(input.password),
-      role: 'super_admin',
-      status: 'active',
-    })
-
-    const publicUser = toPublicUser(user)
-    setSessionCookie(
-      response,
-      createSessionToken({ userId: publicUser.id, role: publicUser.role }),
-    )
-    response.status(201).json({ user: publicUser })
+    const user = await authService.signup(signupSchema.parse(request.body))
+    authService.startSession(response, user)
+    response.status(201).json({ user })
   } catch (error) {
     next(error)
   }
@@ -81,21 +52,9 @@ authRouter.post('/signup', requireDatabase, async (request, response, next) => {
 
 authRouter.post('/login', requireDatabase, async (request, response, next) => {
   try {
-    const input = loginSchema.parse(request.body)
-    const user = await User.findOne({ email: input.email.toLowerCase() })
-    const passwordIsValid =
-      user !== null && (await passwordMatches(input.password, user.passwordHash))
-
-    if (!user || !passwordIsValid || user.status !== 'active') {
-      throw new HttpError(401, loginFailureMessage)
-    }
-
-    const publicUser = toPublicUser(user)
-    setSessionCookie(
-      response,
-      createSessionToken({ userId: publicUser.id, role: publicUser.role }),
-    )
-    response.json({ user: publicUser })
+    const user = await authService.login(loginSchema.parse(request.body))
+    authService.startSession(response, user)
+    response.json({ user })
   } catch (error) {
     next(error)
   }
@@ -106,6 +65,6 @@ authRouter.get('/me', requireDatabase, requireAuth, (request, response) => {
 })
 
 authRouter.post('/logout', (_request, response) => {
-  clearSessionCookie(response)
+  authService.endSession(response)
   response.status(204).send()
 })

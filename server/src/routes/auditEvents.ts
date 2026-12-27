@@ -6,12 +6,10 @@ import { requireApplicationCredential } from '../middleware/requireApplicationCr
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireCredentialScope } from '../middleware/requireCredentialScope.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
-import { ingestAuditEventForCredential } from '../services/auditIngestion.js'
+import { auditIngestionService } from '../services/auditIngestion.js'
 import {
   auditSearchQuerySchema,
-  exportAuditEventsForUser,
-  getAuditEventForUser,
-  searchAuditEventsForUser,
+  auditSearchService,
 } from '../services/auditSearch.js'
 
 const auditIngestRateLimit = rateLimit({
@@ -37,7 +35,7 @@ auditEventsRouter.post(
         throw new HttpError(401, 'Application credential is invalid.')
       }
 
-      const result = await ingestAuditEventForCredential(
+      const result = await auditIngestionService.ingestAuditEventForCredential(
         credential,
         request.body,
       )
@@ -54,7 +52,7 @@ auditEventsRouter.get(
   requireAuth,
   async (request, response, next) => {
     try {
-      const result = await searchAuditEventsForUser(
+      const result = await auditSearchService.searchAuditEventsForUser(
         requireUser(request.user),
         auditSearchQuerySchema.parse(request.query),
       )
@@ -71,7 +69,7 @@ auditEventsRouter.get(
   requireAuth,
   async (request, response, next) => {
     try {
-      const csv = await exportAuditEventsForUser(
+      const csv = await auditSearchService.exportAuditEventsForUser(
         requireUser(request.user),
         auditSearchQuerySchema.parse(request.query),
       )
@@ -93,7 +91,7 @@ auditEventsRouter.get(
   requireAuth,
   async (request, response, next) => {
     try {
-      const event = await getAuditEventForUser(
+      const event = await auditSearchService.getAuditEventForUser(
         requireUser(request.user),
         String(request.params.auditEventId),
       )

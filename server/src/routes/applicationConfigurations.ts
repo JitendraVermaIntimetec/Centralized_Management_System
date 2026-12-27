@@ -7,10 +7,7 @@ import {
   requireLoadedApplication,
 } from '../middleware/requireApplicationAccess.js'
 import { configurationDataTypes } from '../models/configuration.js'
-import {
-  createEnvironmentConfiguration,
-  listEnvironmentConfigurations,
-} from '../services/configurations.js'
+import { configurationService } from '../services/configurations.js'
 
 const createConfigurationSchema = z.object({
   groupId: z.string().trim().min(1, 'Select a configuration group.'),
@@ -29,10 +26,11 @@ applicationConfigurationsRouter.get(
   async (request, response, next) => {
     try {
       const { application, canWrite } = requireLoadedApplication(request)
-      const configurations = await listEnvironmentConfigurations(
-        String(application._id),
-        readRouteParam(request.params, 'environmentId', 'environment id'),
-      )
+      const configurations =
+        await configurationService.listEnvironmentConfigurations(
+          String(application._id),
+          readRouteParam(request.params, 'environmentId', 'environment id'),
+        )
 
       response.json({
         configurations,
@@ -52,7 +50,7 @@ applicationConfigurationsRouter.post(
       const { application } = requireLoadedApplication(request)
       const createdBy = requireUser(request.user).id
 
-      const configuration = await createEnvironmentConfiguration(
+      const configuration = await configurationService.createEnvironmentConfiguration(
         String(application._id),
         readRouteParam(request.params, 'environmentId', 'environment id'),
         createdBy,

@@ -1,8 +1,9 @@
 import type { NextFunction, Request, Response } from 'express'
 import { env } from '../config/env.js'
 import { HttpError } from '../http/errors.js'
-import { readSessionClaims } from '../auth/session.js'
-import { toPublicUser, User, type PublicUser } from '../models/user.js'
+import { sessionManager } from '../auth/session.js'
+import { toPublicUser, type PublicUser } from '../models/user.js'
+import { userRepository } from '../repositories/userRepository.js'
 
 declare global {
   namespace Express {
@@ -23,12 +24,12 @@ export async function requireAuth(
       throw new HttpError(401, 'Sign in to continue.')
     }
 
-    const claims = readSessionClaims(token)
+    const claims = sessionManager.readClaims(token)
     if (!claims) {
       throw new HttpError(401, 'Sign in to continue.')
     }
 
-    const user = await User.findById(claims.userId)
+    const user = await userRepository.findById(claims.userId)
     if (!user || user.status !== 'active') {
       throw new HttpError(401, 'Sign in to continue.')
     }

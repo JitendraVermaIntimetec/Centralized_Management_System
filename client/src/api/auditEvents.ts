@@ -69,44 +69,60 @@ export function localAuditDayBound(
   return localDate.toISOString()
 }
 
-export async function searchAuditEvents(
-  query: AuditSearchQuery,
-): Promise<AuditSearchResult> {
-  const response = await apiClient.get<AuditSearchResult>('/api/v1/audit-events', {
-    params: query,
-  })
-  return response.data
-}
-
-export async function fetchAuditEvent(auditEventId: string): Promise<AuditEvent> {
-  const response = await apiClient.get<{ event: AuditEvent }>(
-    `/api/v1/audit-events/${auditEventId}`,
-  )
-  return response.data.event
-}
-
-export async function exportAuditEvents(query: AuditSearchQuery): Promise<Blob> {
-  try {
-    const response = await apiClient.get<Blob>('/api/v1/audit-events/export', {
+export class AuditEventsApi {
+  async search(query: AuditSearchQuery): Promise<AuditSearchResult> {
+    const response = await apiClient.get<AuditSearchResult>('/api/v1/audit-events', {
       params: query,
-      responseType: 'blob',
     })
     return response.data
-  } catch (error) {
-    await replaceBlobErrorBody(error)
-    throw error
+  }
+
+  async fetchEvent(auditEventId: string): Promise<AuditEvent> {
+    const response = await apiClient.get<{ event: AuditEvent }>(
+      `/api/v1/audit-events/${auditEventId}`,
+    )
+    return response.data.event
+  }
+
+  async exportEvents(query: AuditSearchQuery): Promise<Blob> {
+    try {
+      const response = await apiClient.get<Blob>('/api/v1/audit-events/export', {
+        params: query,
+        responseType: 'blob',
+      })
+      return response.data
+    } catch (error) {
+      await this.replaceBlobErrorBody(error)
+      throw error
+    }
+  }
+
+  private async replaceBlobErrorBody(error: unknown): Promise<void> {
+    if (!axios.isAxiosError(error) || !(error.response?.data instanceof Blob)) {
+      return
+    }
+
+    const text = await error.response.data.text()
+    try {
+      error.response.data = JSON.parse(text) as unknown
+    } catch {
+      error.response.data = { error: { message: text } }
+    }
   }
 }
 
-async function replaceBlobErrorBody(error: unknown): Promise<void> {
-  if (!axios.isAxiosError(error) || !(error.response?.data instanceof Blob)) {
-    return
-  }
+export const auditEventsApi = new AuditEventsApi()
 
-  const text = await error.response.data.text()
-  try {
-    error.response.data = JSON.parse(text) as unknown
-  } catch {
-    error.response.data = { error: { message: text } }
-  }
+export function searchAuditEvents(
+  query: AuditSearchQuery,
+): Promise<AuditSearchResult> {
+  return auditEventsApi.search(query)
+}
+
+export function fetchAuditEvent(auditEventId: string): Promise<AuditEvent> {
+  return auditEventsApi.fetchEvent(auditEventId)
+}
+
+export function exportAuditEvents(query: AuditSearchQuery): Promise<Blob> {
+  return auditEventsApi.exportEvents(query)
 }

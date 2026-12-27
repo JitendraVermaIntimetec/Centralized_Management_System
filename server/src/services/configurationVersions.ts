@@ -1,5 +1,5 @@
 import type { Types } from 'mongoose'
-import { ConfigurationVersion } from '../models/configurationVersion.js'
+import { configurationVersionRepository } from '../repositories/configurationVersionRepository.js'
 
 export type ConfigurationVersionInput = {
   configurationId: Types.ObjectId | string
@@ -9,14 +9,18 @@ export type ConfigurationVersionInput = {
   createdBy: string
 }
 
-export async function recordConfigurationVersion(
+export class ConfigurationVersionService {
+  async recordConfigurationVersion(
+    input: ConfigurationVersionInput,
+  ): Promise<void> {
+    await configurationVersionRepository.create(input)
+  }
+}
+
+export const configurationVersionService = new ConfigurationVersionService()
+
+export function recordConfigurationVersion(
   input: ConfigurationVersionInput,
 ): Promise<void> {
-  await ConfigurationVersion.create({
-    configurationId: input.configurationId,
-    version: input.version,
-    value: input.value,
-    changeReason: input.changeReason,
-    createdBy: input.createdBy,
-  })
+  return configurationVersionService.recordConfigurationVersion(input)
 }
