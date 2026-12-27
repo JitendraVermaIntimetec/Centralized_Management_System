@@ -5,13 +5,17 @@
   "description": "Centralized configuration sharing and audit log management for multiple applications.",
   "workspaces": [
     "client",
-    "server"
+    "server",
+    "samples/support-desk",
+    "samples/billing-portal"
   ],
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm start -w cms-server\" \"npm run dev -w cms-client\"",
     "start:server": "npm start -w cms-server",
     "dev:client": "npm run dev -w cms-client",
-    "build": "npm run build -w cms-server && npm run build -w cms-client",
+    "dev:support-desk": "npm run dev -w cms-support-desk",
+    "dev:billing-portal": "npm run dev -w cms-billing-portal",
+    "build": "npm run build -w cms-server && npm run build -w cms-client && npm run build -w cms-support-desk && npm run build -w cms-billing-portal",
     "test": "npm test -w cms-server"
   },
   "devDependencies": {

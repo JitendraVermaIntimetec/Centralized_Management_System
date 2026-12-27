@@ -53,16 +53,36 @@ Copy-Item .env.example .env
 | --- | --- | --- |
 | `npm start` | `server` | Start the API with nodemon |
 | `npm run dev` | `client` | Start the portal |
-| `npm run build` | repo root | Compile the API and the portal |
+| `npm run build` | repo root | Compile the API, portal, and sample applications |
+| `npm test` | repo root | Run server tests, including sample-app isolation |
 
 ## Layout
 
 ```text
-client/   React administration portal
-server/   Express API
+client/                 React administration portal
+server/                 Express API
+samples/support-desk    Sample application that reads CMS config and writes audit events
+samples/billing-portal  Second sample application used to prove isolation
 ```
 
 Installed server libraries ready for the next phases: `jsonwebtoken`, `bcryptjs`, `zod`, `cookie-parser`, `express-rate-limit`, `swagger-ui-express`, and `mongoose`.
+
+## Sample applications
+
+Register two applications in the portal, create a `Development` environment for each, publish the keys below, and issue a credential with `configurations:read` and `audit:write`. Copy each secret into the matching sample `.env` file. Sample apps call CMS from their own backend, so the browser never receives the credential secret.
+
+Support Desk keys: `SUPPORT_EMAIL`, `TICKET_LIMIT`, `FEATURE_ENABLED`  
+Billing Portal keys: `INVOICE_PREFIX`, `PAYMENT_TIMEOUT_MS`, `PAYMENT_PROVIDER_KEY`
+
+```powershell
+Copy-Item samples/support-desk/.env.example samples/support-desk/.env
+Copy-Item samples/billing-portal/.env.example samples/billing-portal/.env
+npm run dev:support-desk
+npm run dev:billing-portal
+```
+
+- Support Desk: http://localhost:5174
+- Billing Portal: http://localhost:5175
 
 ## Audit events
 
