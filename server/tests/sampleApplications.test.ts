@@ -286,6 +286,41 @@ describe('sample application isolation and end-to-end flow', () => {
     assert.equal(revoked.body.error.message, 'Application credential is invalid.')
   })
 
+  it('rejects incomplete or invalid sample-app form submissions', async () => {
+    const missingDescription = await postJson(`${supportDesk.baseUrl}/api/tickets`, {
+      subject: 'Cannot sign in',
+      requesterEmail: 'user@example.com',
+    })
+    const invalidEmail = await postJson(`${supportDesk.baseUrl}/api/tickets`, {
+      subject: 'Cannot sign in',
+      description: 'Password reset email never arrives.',
+      requesterEmail: 'not-an-email',
+    })
+    const blankSubject = await postJson(`${supportDesk.baseUrl}/api/tickets`, {
+      subject: '   ',
+      description: 'Password reset email never arrives.',
+      requesterEmail: 'user@example.com',
+    })
+    const invalidAmount = await postJson(`${billingPortal.baseUrl}/api/invoices`, {
+      customerName: 'Northwind',
+      amount: 0,
+    })
+    const missingCustomer = await postJson(`${billingPortal.baseUrl}/api/invoices`, {
+      amount: 240,
+    })
+
+    assert.equal(missingDescription.status, 400)
+    assert.equal(missingDescription.body.error.message, 'Description is required.')
+    assert.equal(invalidEmail.status, 400)
+    assert.equal(invalidEmail.body.error.message, 'Enter a valid requester email.')
+    assert.equal(blankSubject.status, 400)
+    assert.equal(blankSubject.body.error.message, 'Subject is required.')
+    assert.equal(invalidAmount.status, 400)
+    assert.equal(invalidAmount.body.error.message, 'Enter a valid invoice amount.')
+    assert.equal(missingCustomer.status, 400)
+    assert.equal(missingCustomer.body.error.message, 'Customer name is required.')
+  })
+
   it('records sample-app actions as audit events and keeps them isolated', async () => {
     const createdTicket = await postJson(`${supportDesk.baseUrl}/api/tickets`, {
       subject: 'Cannot sign in',

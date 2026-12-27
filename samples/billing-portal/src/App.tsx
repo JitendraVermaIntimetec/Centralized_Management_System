@@ -9,6 +9,10 @@ import {
   type BillingInvoice,
   type BillingRuntime,
 } from './api'
+import {
+  customerNameMaxLength,
+  validateIssueInvoiceForm,
+} from './invoiceValidation'
 
 export default function App() {
   const [runtime, setRuntime] = useState<BillingRuntime | null>(null)
@@ -44,11 +48,17 @@ export default function App() {
 
   async function handleIssueInvoice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const validationMessage = validateIssueInvoiceForm({ customerName, amount })
+    if (validationMessage) {
+      setErrorMessage(validationMessage)
+      return
+    }
+
     setIsSubmitting(true)
     setErrorMessage('')
     try {
       const created = await issueBillingInvoice({
-        customerName,
+        customerName: customerName.trim(),
         amount: Number(amount),
       })
       setInvoices((current) => [created.invoice, ...current])
@@ -144,6 +154,7 @@ export default function App() {
                   <input
                     value={customerName}
                     onChange={(event) => setCustomerName(event.target.value)}
+                    maxLength={customerNameMaxLength}
                     required
                   />
                 </label>

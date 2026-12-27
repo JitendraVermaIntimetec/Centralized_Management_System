@@ -13,6 +13,7 @@ import {
   listBillingInvoices,
   markInvoicePaid,
 } from './invoices.js'
+import { parseInvoiceId, parseIssueInvoiceInput } from './invoiceValidation.js'
 
 export function createBillingPortalApp(config: SampleAppConfig) {
   const app = express()
@@ -48,12 +49,10 @@ export function createBillingPortalApp(config: SampleAppConfig) {
 
   app.post('/api/invoices', async (request, response) => {
     try {
-      const customerName = readRequiredText(
-        request.body?.customerName,
-        'Customer name is required.',
+      const created = await issueBillingInvoice(
+        config,
+        parseIssueInvoiceInput(request.body),
       )
-      const amount = readAmount(request.body?.amount)
-      const created = await issueBillingInvoice(config, { customerName, amount })
       response.status(201).json(created)
     } catch (error) {
       sendError(response, error)
@@ -62,7 +61,10 @@ export function createBillingPortalApp(config: SampleAppConfig) {
 
   app.post('/api/invoices/:invoiceId/pay', async (request, response) => {
     try {
-      const paid = await markInvoicePaid(config, String(request.params.invoiceId))
+      const paid = await markInvoicePaid(
+        config,
+        parseInvoiceId(String(request.params.invoiceId)),
+      )
       response.json(paid)
     } catch (error) {
       sendError(response, error)
@@ -70,21 +72,6 @@ export function createBillingPortalApp(config: SampleAppConfig) {
   })
 
   return app
-}
-
-function readRequiredText(value: unknown, message: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new SampleAppError(400, message)
-  }
-  return value.trim()
-}
-
-function readAmount(value: unknown): number {
-  const amount = typeof value === 'number' ? value : Number(value)
-  if (!Number.isFinite(amount) || amount <= 0) {
-    throw new SampleAppError(400, 'Enter a valid invoice amount.')
-  }
-  return amount
 }
 
 function readString(value: unknown): string {

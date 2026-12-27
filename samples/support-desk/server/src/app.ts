@@ -13,6 +13,7 @@ import {
   createSupportTicket,
   listSupportTickets,
 } from './tickets.js'
+import { parseCreateTicketInput, parseTicketId } from './ticketValidation.js'
 
 export function createSupportDeskApp(config: SampleAppConfig) {
   const app = express()
@@ -45,20 +46,10 @@ export function createSupportDeskApp(config: SampleAppConfig) {
 
   app.post('/api/tickets', async (request, response) => {
     try {
-      const subject = readRequiredText(request.body?.subject, 'Subject is required.')
-      const description = readRequiredText(
-        request.body?.description,
-        'Description is required.',
+      const created = await createSupportTicket(
+        config,
+        parseCreateTicketInput(request.body),
       )
-      const requesterEmail = readRequiredText(
-        request.body?.requesterEmail,
-        'Requester email is required.',
-      )
-      const created = await createSupportTicket(config, {
-        subject,
-        description,
-        requesterEmail,
-      })
       response.status(201).json(created)
     } catch (error) {
       sendError(response, error)
@@ -69,7 +60,7 @@ export function createSupportDeskApp(config: SampleAppConfig) {
     try {
       const closed = await closeSupportTicket(
         config,
-        String(request.params.ticketId),
+        parseTicketId(String(request.params.ticketId)),
       )
       response.json(closed)
     } catch (error) {
@@ -78,13 +69,6 @@ export function createSupportDeskApp(config: SampleAppConfig) {
   })
 
   return app
-}
-
-function readRequiredText(value: unknown, message: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new SampleAppError(400, message)
-  }
-  return value.trim()
 }
 
 function readString(value: unknown): string {

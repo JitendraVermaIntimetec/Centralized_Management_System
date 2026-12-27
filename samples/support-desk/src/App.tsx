@@ -9,6 +9,12 @@ import {
   type SupportRuntime,
   type SupportTicket,
 } from './api'
+import {
+  requesterEmailMaxLength,
+  ticketDescriptionMaxLength,
+  ticketSubjectMaxLength,
+  validateCreateTicketForm,
+} from './ticketValidation'
 
 export default function App() {
   const [runtime, setRuntime] = useState<SupportRuntime | null>(null)
@@ -45,13 +51,23 @@ export default function App() {
 
   async function handleCreateTicket(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const validationMessage = validateCreateTicketForm({
+      subject,
+      description,
+      requesterEmail,
+    })
+    if (validationMessage) {
+      setErrorMessage(validationMessage)
+      return
+    }
+
     setIsSubmitting(true)
     setErrorMessage('')
     try {
       const created = await createSupportTicket({
-        subject,
-        description,
-        requesterEmail,
+        subject: subject.trim(),
+        description: description.trim(),
+        requesterEmail: requesterEmail.trim(),
       })
       setTickets((current) => [created.ticket, ...current])
       setLastEventId(created.eventId)
@@ -148,6 +164,7 @@ export default function App() {
                   <input
                     value={subject}
                     onChange={(event) => setSubject(event.target.value)}
+                    maxLength={ticketSubjectMaxLength}
                     required
                   />
                 </label>
@@ -157,6 +174,7 @@ export default function App() {
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}
                     rows={4}
+                    maxLength={ticketDescriptionMaxLength}
                     required
                   />
                 </label>
@@ -166,6 +184,7 @@ export default function App() {
                     type="email"
                     value={requesterEmail}
                     onChange={(event) => setRequesterEmail(event.target.value)}
+                    maxLength={requesterEmailMaxLength}
                     required
                   />
                 </label>
