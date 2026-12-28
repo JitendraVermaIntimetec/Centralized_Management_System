@@ -15,6 +15,8 @@ import { usersRouter } from './routes/users.js'
 
 export const app = express()
 
+app.set('trust proxy', env.trustProxyHops)
+
 app.use(helmet())
 app.use(
   cors({

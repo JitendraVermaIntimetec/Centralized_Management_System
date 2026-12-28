@@ -12,7 +12,7 @@ const developmentJwtSecret = 'development-only-jwt-secret'
 const exampleEncryptionKey = 'replace-with-a-long-random-encryption-key'
 const developmentEncryptionKey = 'development-only-configuration-encryption-key'
 
-function readPort(value: string | undefined, fallback: number): number {
+function readPositiveInteger(value: string | undefined, fallback: number): number {
   const parsed = Number(value)
   if (!Number.isInteger(parsed) || parsed <= 0) {
     return fallback
@@ -54,10 +54,43 @@ function readConfigurationEncryptionKey(nodeEnv: string): string {
   return configuredKey
 }
 
+type MailTransportName = 'console' | 'smtp'
+
+export function readMailTransport(
+  value: string | undefined,
+  nodeEnv: string,
+): MailTransportName {
+  const configuredTransport = value?.trim() ?? ''
+  if (configuredTransport === 'smtp') {
+    return 'smtp'
+  }
+  if (configuredTransport !== '' && configuredTransport !== 'console') {
+    throw new Error('MAIL_TRANSPORT must be console or smtp.')
+  }
+
+  if (nodeEnv === 'development' || nodeEnv === 'test') {
+    return 'console'
+  }
+
+  throw new Error('MAIL_TRANSPORT must be smtp outside development.')
+}
+
+function requireForSmtp(
+  name: string,
+  value: string,
+  mailTransport: MailTransportName,
+): string {
+  if (mailTransport === 'smtp' && value.length === 0) {
+    throw new Error(`${name} must be set when MAIL_TRANSPORT is smtp.`)
+  }
+  return value
+}
+
 const nodeEnv = process.env.NODE_ENV ?? 'development'
+const mailTransport = readMailTransport(process.env.MAIL_TRANSPORT, nodeEnv)
 
 export const env = {
-  port: readPort(process.env.PORT, 5000),
+  port: readPositiveInteger(process.env.PORT, 5000),
   mongoUri:
     process.env.MONGODB_URI ??
     'mongodb://127.0.0.1:27017/centralized-management-system',
@@ -67,4 +100,32 @@ export const env = {
   configurationEncryptionKey: readConfigurationEncryptionKey(nodeEnv),
   sessionCookieName: 'cms_session',
   sessionMaxAgeMs: 8 * 60 * 60 * 1000,
+  mailTransport,
+  mailFrom: process.env.MAIL_FROM?.trim() || 'cms@localhost',
+  smtpHost: requireForSmtp(
+    'SMTP_HOST',
+    process.env.SMTP_HOST?.trim() ?? '',
+    mailTransport,
+  ),
+  smtpPort: readPositiveInteger(process.env.SMTP_PORT, 587),
+  smtpUser: requireForSmtp(
+    'SMTP_USER',
+    process.env.SMTP_USER?.trim() ?? '',
+    mailTransport,
+  ),
+  smtpPass: requireForSmtp(
+    'SMTP_PASS',
+    (process.env.SMTP_PASS ?? '').replace(/\s+/g, ''),
+    mailTransport,
+  ),
+  smtpSecure: process.env.SMTP_SECURE === 'true',
+  passwordResetTokenTtlMs: readPositiveInteger(
+    process.env.PASSWORD_RESET_TOKEN_TTL_MS,
+    60 * 60 * 1000,
+  ),
+  passwordResetCooldownMs: readPositiveInteger(
+    process.env.PASSWORD_RESET_COOLDOWN_MS,
+    60 * 1000,
+  ),
+  trustProxyHops: readPositiveInteger(process.env.TRUST_PROXY_HOPS, 0),
 }

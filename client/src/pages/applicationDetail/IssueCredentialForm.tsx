@@ -40,6 +40,11 @@ export function IssueCredentialForm({
       return
     }
 
+    if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
+      setErrorMessage('Expiry must be in the future.')
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const issued = await issueCredential(applicationId, {
@@ -80,6 +85,7 @@ export function IssueCredentialForm({
         <input
           type="datetime-local"
           name="expiresAt"
+          min={earliestExpiry()}
           value={expiresAt}
           onChange={(event) => setExpiresAt(event.target.value)}
         />
@@ -93,4 +99,12 @@ export function IssueCredentialForm({
       </button>
     </form>
   )
+}
+
+function earliestExpiry(): string {
+  const nextMinute = new Date(Date.now() + 60_000)
+  const localTime = new Date(
+    nextMinute.getTime() - nextMinute.getTimezoneOffset() * 60_000,
+  )
+  return localTime.toISOString().slice(0, 16)
 }

@@ -6,6 +6,7 @@ import { isPlatformRole, type PlatformRole } from '../models/user.js'
 export type SessionClaims = {
   userId: string
   role: PlatformRole
+  sessionVersion: number
 }
 
 export class SessionManager {
@@ -28,7 +29,13 @@ export class SessionManager {
         return null
       }
 
-      return { userId, role }
+      const sessionVersion =
+        'sessionVersion' in payload ? payload.sessionVersion : 0
+      if (typeof sessionVersion !== 'number') {
+        return null
+      }
+
+      return { userId, role, sessionVersion }
     } catch {
       return null
     }

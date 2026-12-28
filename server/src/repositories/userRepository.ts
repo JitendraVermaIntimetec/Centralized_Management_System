@@ -32,6 +32,30 @@ export class UserRepository {
   }) {
     return User.create(input)
   }
+
+  replacePasswordAndRevokeSessions(userId: string, passwordHash: string) {
+    return User.findByIdAndUpdate(userId, {
+      $set: { passwordHash },
+      $inc: { sessionVersion: 1 },
+    })
+  }
+
+  claimPasswordResetRequest(
+    userId: DocumentId,
+    requestedAt: Date,
+    cooldownStartedAt: Date,
+  ) {
+    return User.findOneAndUpdate(
+      {
+        _id: userId,
+        $or: [
+          { passwordResetRequestedAt: null },
+          { passwordResetRequestedAt: { $lte: cooldownStartedAt } },
+        ],
+      },
+      { passwordResetRequestedAt: requestedAt },
+    )
+  }
 }
 
 export const userRepository = new UserRepository()
