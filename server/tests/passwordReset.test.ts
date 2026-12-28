@@ -9,6 +9,7 @@ import { env, readMailTransport } from '../src/config/env.js'
 import { HttpError } from '../src/http/errors.js'
 import { mailComposer } from '../src/mail/mailComposer.js'
 import { MailService } from '../src/mail/mailService.js'
+import { AuditEvent } from '../src/models/auditEvent.js'
 import { PasswordResetToken } from '../src/models/passwordResetToken.js'
 import { User } from '../src/models/user.js'
 import {
@@ -59,6 +60,7 @@ describe('password reset mail flow', () => {
     recordingMailTransport.clear()
     await PasswordResetToken.deleteMany({})
     await User.deleteMany({})
+    await AuditEvent.deleteMany({})
   })
 
   after(async () => {
@@ -199,6 +201,13 @@ describe('password reset mail flow', () => {
       token: rawToken,
       password: 'new-password',
     })
+
+    const resetEvent = await AuditEvent.findOne({
+      action: 'PASSWORD_RESET',
+      'entity.id': String(user._id),
+    })
+    assert.equal(resetEvent?.category, 'AUTHENTICATION')
+    assert.equal(JSON.stringify(resetEvent).includes('new-password'), false)
 
     const signedIn = await post('/login', {
       email: user.email,

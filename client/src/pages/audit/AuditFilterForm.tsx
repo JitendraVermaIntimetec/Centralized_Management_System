@@ -3,6 +3,7 @@ import type {
   ApplicationEnvironment,
   RegisteredApplication,
 } from '../../api/applications'
+import { auditCategoryOptions } from '../../api/auditEvents'
 import type { AuditFilters } from './useAuditSearch'
 
 export function AuditFilterForm({
@@ -84,6 +85,26 @@ export function AuditFilterForm({
           onChange={(event) => onFilterChange('action', event.target.value)}
           placeholder="UPDATE"
         />
+      </label>
+      <label>
+        Category
+        <select
+          name="category"
+          value={filters.category}
+          onChange={(event) =>
+            onFilterChange(
+              'category',
+              event.target.value as AuditFilters['category'],
+            )
+          }
+        >
+          <option value="">All categories</option>
+          {auditCategoryOptions.map((category) => (
+            <option key={category.value} value={category.value}>
+              {category.label}
+            </option>
+          ))}
+        </select>
       </label>
       <label>
         Entity type

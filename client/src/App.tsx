@@ -5,6 +5,7 @@ import { ApplicationDetailPage } from './pages/ApplicationDetailPage'
 import { ApplicationsPage } from './pages/ApplicationsPage'
 import { AuditEventDetailPage } from './pages/AuditEventDetailPage'
 import { AuditLogsPage } from './pages/AuditLogsPage'
+import { AuditRejectionsPage } from './pages/AuditRejectionsPage'
 import { ConfigurationHistoryPage } from './pages/ConfigurationHistoryPage'
 import { ConfigurationHistorySearchPage } from './pages/ConfigurationHistorySearchPage'
 import { ConfigurationsPage } from './pages/ConfigurationsPage'
@@ -41,6 +42,7 @@ export default function App() {
             element={<ConfigurationHistoryPage />}
           />
           <Route path="/audit" element={<AuditLogsPage />} />
+          <Route path="/audit/rejections" element={<AuditRejectionsPage />} />
           <Route path="/audit/:auditEventId" element={<AuditEventDetailPage />} />
         </Route>
       </Route>

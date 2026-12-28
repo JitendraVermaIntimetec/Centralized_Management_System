@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { readRouteParam } from '../http/applicationLookup.js'
+import { requireUser } from '../http/requireUser.js'
 import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
 import { credentialService } from '../services/credentialService.js'
 
@@ -31,6 +32,7 @@ applicationCredentialsRouter.post('/', async (request, response, next) => {
     const issued = await credentialService.issue(
       readRouteParam(request.params, 'applicationId', 'application id'),
       issueCredentialSchema.parse(request.body),
+      requireUser(request.user).id,
     )
     response.status(201).json(issued)
   } catch (error) {
@@ -45,6 +47,7 @@ applicationCredentialsRouter.post(
       const issued = await credentialService.rotate(
         readRouteParam(request.params, 'applicationId', 'application id'),
         readRouteParam(request.params, 'credentialId', 'credential id'),
+        requireUser(request.user).id,
       )
       response.json(issued)
     } catch (error) {
@@ -60,6 +63,7 @@ applicationCredentialsRouter.post(
       const credential = await credentialService.revoke(
         readRouteParam(request.params, 'applicationId', 'application id'),
         readRouteParam(request.params, 'credentialId', 'credential id'),
+        requireUser(request.user).id,
       )
       response.json({ credential })
     } catch (error) {

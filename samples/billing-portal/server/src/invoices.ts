@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { SampleAppConfig } from './config.js'
+import type { AuditLogger } from './auditLogger.js'
 import { CmsClient } from './cmsClient.js'
 import { SampleAppError } from './errors.js'
 import type { IssueInvoiceInput } from './invoiceValidation.js'
@@ -61,8 +61,8 @@ export class InvoiceStore {
 
 export class InvoiceService {
   constructor(
-    private readonly config: SampleAppConfig,
     private readonly cmsClient: CmsClient,
+    private readonly auditLogger: AuditLogger,
     private readonly store: InvoiceStore,
   ) {}
 
@@ -84,11 +84,9 @@ export class InvoiceService {
     this.store.add(invoice)
 
     const eventId = `billing-issue-${invoice.id}`
-    await this.cmsClient.submitAuditEvent({
+    await this.auditLogger.record({
       eventId,
-      environment: this.config.environment,
       eventTime: invoice.createdAt,
-      actor: { id: 'billing-clerk-1', type: 'USER' },
       action: 'CREATE',
       category: 'DATA_CHANGE',
       entity: { type: 'INVOICE', id: invoice.id },
@@ -97,7 +95,6 @@ export class InvoiceService {
         status: { after: 'issued' },
         amount: { after: invoice.amount },
       },
-      context: { requestId: eventId },
     })
 
     return { invoice: invoice.toSnapshot(), eventId }
@@ -113,11 +110,9 @@ export class InvoiceService {
 
     invoice.markPaid()
     const eventId = `billing-pay-${invoice.id}`
-    await this.cmsClient.submitAuditEvent({
+    await this.auditLogger.record({
       eventId,
-      environment: this.config.environment,
       eventTime: new Date().toISOString(),
-      actor: { id: 'billing-clerk-1', type: 'USER' },
       action: 'UPDATE',
       category: 'DATA_CHANGE',
       entity: { type: 'INVOICE', id: invoice.id },
@@ -125,7 +120,6 @@ export class InvoiceService {
       changes: {
         status: { before: 'issued', after: 'paid' },
       },
-      context: { requestId: eventId },
     })
 
     return { invoice: invoice.toSnapshot(), eventId }

@@ -5,6 +5,7 @@ import { HttpError } from '../http/errors.js'
 import { mailService, type MailService } from '../mail/mailService.js'
 import { passwordResetTokenRepository } from '../repositories/passwordResetTokenRepository.js'
 import { userRepository } from '../repositories/userRepository.js'
+import { auditRecorder } from './auditRecorder.js'
 
 export const passwordResetRequestMessage =
   'If that email is registered, a reset link has been sent.'
@@ -80,6 +81,13 @@ export class PasswordResetService {
       user._id,
       consumedAt,
     )
+    await auditRecorder.recordCmsActionForUserApplications(String(user._id), {
+      action: 'PASSWORD_RESET',
+      category: 'AUTHENTICATION',
+      entityType: 'USER',
+      entityId: String(user._id),
+      summary: 'Completed a password reset',
+    })
   }
 
   private resetUrl(rawToken: string): string {

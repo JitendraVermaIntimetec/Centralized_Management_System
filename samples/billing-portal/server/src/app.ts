@@ -1,5 +1,6 @@
 import express from 'express'
 import type { SampleAppConfig } from './config.js'
+import { AuditLogger } from './auditLogger.js'
 import { CmsClient, CmsRequestError } from './cmsClient.js'
 import { errorBody, SampleAppError } from './errors.js'
 import { InvoiceService, InvoiceStore } from './invoices.js'
@@ -10,8 +11,11 @@ export function createBillingPortalApp(config: SampleAppConfig) {
   const cmsClient = new CmsClient(config)
   const invoiceValidator = new InvoiceValidator()
   const invoiceService = new InvoiceService(
-    config,
     cmsClient,
+    new AuditLogger(config, cmsClient, {
+      id: 'billing-clerk-1',
+      type: 'USER',
+    }),
     new InvoiceStore(),
   )
   app.use(express.json({ limit: '1mb' }))

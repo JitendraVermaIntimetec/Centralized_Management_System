@@ -23,8 +23,9 @@ export function AuditLogsPage() {
           <p className="eyebrow">Audit investigation</p>
           <h1>Audit logs</h1>
           <p className="lede">
-            Search activity events by application, actor, action, entity, date,
-            and correlation id. Open an event to inspect its change details.
+            Search activity events by application, actor, action, category,
+            entity, date, and correlation id. Open an event to inspect its
+            change details.
           </p>
         </div>
 

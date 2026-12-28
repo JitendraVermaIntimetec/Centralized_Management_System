@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 import { decryptConfigurationSecret } from '../src/auth/configurationEncryption.js'
 import { HttpError } from '../src/http/errors.js'
 import { Application } from '../src/models/application.js'
+import { AuditEvent } from '../src/models/auditEvent.js'
 import { Configuration } from '../src/models/configuration.js'
 import { ConfigurationVersion } from '../src/models/configurationVersion.js'
 import { Environment } from '../src/models/environment.js'
@@ -139,6 +140,13 @@ describe('configuration create and update services', () => {
       'live-secret',
     )
     assert.equal(environment?.configurationRevision, 1)
+
+    const auditEvent = await AuditEvent.findOne({
+      action: 'CREATE',
+      'entity.id': created.id,
+    })
+    assert.equal(auditEvent?.category, 'CONFIGURATION')
+    assert.equal(JSON.stringify(auditEvent).includes('live-secret'), false)
   })
 
   it('rejects a duplicate key in the same group and environment', async () => {

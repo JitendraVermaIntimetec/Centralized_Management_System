@@ -10,6 +10,7 @@ import {
   exportAuditEvents,
   localAuditDayBound,
   searchAuditEvents,
+  type AuditCategory,
   type AuditEvent,
   type AuditSearchQuery,
 } from '../../api/auditEvents'
@@ -22,6 +23,7 @@ export type AuditFilters = {
   environmentId: string
   actorId: string
   action: string
+  category: AuditCategory | ''
   entityType: string
   entityId: string
   correlationId: string
@@ -34,6 +36,7 @@ const emptyFilters: AuditFilters = {
   environmentId: '',
   actorId: '',
   action: '',
+  category: '',
   entityType: '',
   entityId: '',
   correlationId: '',
@@ -214,6 +217,7 @@ function toSearchQuery(filters: AuditFilters, page: number): AuditSearchQuery {
     ...(filters.environmentId ? { environmentId: filters.environmentId } : {}),
     ...(filters.actorId.trim() ? { actorId: filters.actorId.trim() } : {}),
     ...(filters.action.trim() ? { action: filters.action.trim() } : {}),
+    ...(filters.category ? { category: filters.category } : {}),
     ...(filters.entityType.trim()
       ? { entityType: filters.entityType.trim() }
       : {}),

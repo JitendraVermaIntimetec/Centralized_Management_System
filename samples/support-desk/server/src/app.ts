@@ -1,5 +1,6 @@
 import express from 'express'
 import type { SampleAppConfig } from './config.js'
+import { AuditLogger } from './auditLogger.js'
 import { CmsClient, CmsRequestError } from './cmsClient.js'
 import { errorBody, SampleAppError } from './errors.js'
 import { TicketService, TicketStore } from './tickets.js'
@@ -9,7 +10,11 @@ export function createSupportDeskApp(config: SampleAppConfig) {
   const app = express()
   const cmsClient = new CmsClient(config)
   const ticketValidator = new TicketValidator()
-  const ticketService = new TicketService(config, cmsClient, new TicketStore())
+  const ticketService = new TicketService(
+    cmsClient,
+    new AuditLogger(config, cmsClient, { id: 'desk-agent-1', type: 'USER' }),
+    new TicketStore(),
+  )
   app.use(express.json({ limit: '1mb' }))
 
   app.get('/api/runtime', async (_request, response) => {

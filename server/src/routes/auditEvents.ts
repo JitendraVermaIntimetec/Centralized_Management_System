@@ -6,7 +6,12 @@ import { requireApplicationCredential } from '../middleware/requireApplicationCr
 import { requireAuth } from '../middleware/requireAuth.js'
 import { requireCredentialScope } from '../middleware/requireCredentialScope.js'
 import { requireDatabase } from '../middleware/requireDatabase.js'
+import { requireSuperAdmin } from '../middleware/requireSuperAdmin.js'
 import { auditIngestionService } from '../services/auditIngestion.js'
+import {
+  auditRejectionQuerySchema,
+  auditRejectionSearchService,
+} from '../services/auditRejectionSearch.js'
 import {
   auditSearchQuerySchema,
   auditSearchService,
@@ -55,6 +60,24 @@ auditEventsRouter.get(
       const result = await auditSearchService.searchAuditEventsForUser(
         requireUser(request.user),
         auditSearchQuerySchema.parse(request.query),
+      )
+      response.json(result)
+    } catch (error) {
+      next(error)
+    }
+  },
+)
+
+auditEventsRouter.get(
+  '/rejections',
+  requireDatabase,
+  requireAuth,
+  requireSuperAdmin,
+  async (request, response, next) => {
+    try {
+      const result = await auditRejectionSearchService.listForSuperAdmin(
+        requireUser(request.user),
+        auditRejectionQuerySchema.parse(request.query),
       )
       response.json(result)
     } catch (error) {

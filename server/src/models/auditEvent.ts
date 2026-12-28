@@ -49,7 +49,7 @@ export type PublicAuditEvent = {
 
 export type AuditEventDocument = mongoose.Document & {
   eventId: string
-  applicationId: mongoose.Types.ObjectId
+  applicationId: mongoose.Types.ObjectId | null
   environmentId: mongoose.Types.ObjectId | null
   actor: AuditActor
   action: string
@@ -68,7 +68,8 @@ const auditEventSchema = new mongoose.Schema<AuditEventDocument>(
     applicationId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Application',
-      required: true,
+      required: false,
+      default: null,
     },
     environmentId: {
       type: mongoose.Schema.Types.ObjectId,

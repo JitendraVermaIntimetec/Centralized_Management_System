@@ -13,6 +13,7 @@ import { configurationRepository } from '../repositories/configurationRepository
 import { environmentRepository } from '../repositories/environmentRepository.js'
 import { shareGrantRepository } from '../repositories/shareGrantRepository.js'
 import { applicationAccessService } from './applicationAccess.js'
+import { auditRecorder } from './auditRecorder.js'
 import { configurationGroupService } from './configurationGroups.js'
 
 export type ShareTarget = {
@@ -115,7 +116,22 @@ export class ConfigurationShareGrantService {
         grantedBy: user.id,
         status: 'active',
       })
-      return this.presentShareGrant(grant)
+      const presented = await this.presentShareGrant(grant)
+      await auditRecorder.recordCmsAction({
+        actorId: user.id,
+        applicationId: sourceApplicationId,
+        environmentId: String(environment._id),
+        action: 'CREATE',
+        category: 'CONFIGURATION',
+        entityType: 'SHARE_GRANT',
+        entityId: presented.id,
+        summary: `Shared configuration with ${presented.targetAppCode}`,
+        changes: {
+          targetApplicationId: { after: presented.targetApplicationId },
+          status: { after: presented.status },
+        },
+      })
+      return presented
     } catch (error) {
       if (isDuplicateKeyError(error)) {
         throw new HttpError(409, 'This share grant already exists.')
@@ -137,8 +153,22 @@ export class ConfigurationShareGrantService {
     )
     const grant = await this.findGrantOrThrow(sourceApplicationId, grantId)
     if (grant.status !== status) {
+      const previousStatus = grant.status
       grant.status = status
       await grant.save()
+      await auditRecorder.recordCmsAction({
+        actorId: user.id,
+        applicationId: sourceApplicationId,
+        environmentId: String(grant.environmentId),
+        action: 'UPDATE',
+        category: 'CONFIGURATION',
+        entityType: 'SHARE_GRANT',
+        entityId: String(grant._id),
+        summary: `Changed share grant status to ${status}`,
+        changes: {
+          status: { before: previousStatus, after: status },
+        },
+      })
     }
 
     return this.presentShareGrant(grant)

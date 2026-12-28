@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { SampleAppConfig } from './config.js'
+import type { AuditLogger } from './auditLogger.js'
 import { CmsClient } from './cmsClient.js'
 import { SampleAppError } from './errors.js'
 import type { CreateTicketInput } from './ticketValidation.js'
@@ -72,8 +72,8 @@ export class TicketStore {
 
 export class TicketService {
   constructor(
-    private readonly config: SampleAppConfig,
     private readonly cmsClient: CmsClient,
+    private readonly auditLogger: AuditLogger,
     private readonly store: TicketStore,
   ) {}
 
@@ -103,11 +103,9 @@ export class TicketService {
     this.store.add(ticket)
 
     const eventId = `support-create-${ticket.id}`
-    await this.cmsClient.submitAuditEvent({
+    await this.auditLogger.record({
       eventId,
-      environment: this.config.environment,
       eventTime: ticket.createdAt,
-      actor: { id: 'desk-agent-1', type: 'USER' },
       action: 'CREATE',
       category: 'DATA_CHANGE',
       entity: { type: 'TICKET', id: ticket.id },
@@ -117,7 +115,6 @@ export class TicketService {
         subject: { after: ticket.subject },
         description: { after: ticket.description },
       },
-      context: { requestId: eventId },
     })
 
     return { ticket: ticket.toSnapshot(), eventId }
@@ -133,11 +130,9 @@ export class TicketService {
 
     ticket.close()
     const eventId = `support-close-${ticket.id}`
-    await this.cmsClient.submitAuditEvent({
+    await this.auditLogger.record({
       eventId,
-      environment: this.config.environment,
       eventTime: new Date().toISOString(),
-      actor: { id: 'desk-agent-1', type: 'USER' },
       action: 'UPDATE',
       category: 'DATA_CHANGE',
       entity: { type: 'TICKET', id: ticket.id },
@@ -145,7 +140,6 @@ export class TicketService {
       changes: {
         status: { before: 'open', after: 'closed' },
       },
-      context: { requestId: eventId },
     })
 
     return { ticket: ticket.toSnapshot(), eventId }

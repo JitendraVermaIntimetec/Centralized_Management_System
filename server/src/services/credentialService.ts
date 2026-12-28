@@ -10,6 +10,7 @@ import {
 } from '../models/apiCredential.js'
 import { apiCredentialRepository } from '../repositories/apiCredentialRepository.js'
 import { environmentRepository } from '../repositories/environmentRepository.js'
+import { auditRecorder } from './auditRecorder.js'
 
 export class CredentialService {
   async listForApplication(
@@ -34,6 +35,7 @@ export class CredentialService {
   async issue(
     applicationId: string,
     input: { environmentIds: string[]; expiresAt?: string },
+    actorId: string,
   ): Promise<{ credential: PublicApiCredential; secret: string }> {
     const application = await findApplicationOrThrow(applicationId)
     const environments = await this.loadApplicationEnvironments(
@@ -51,8 +53,22 @@ export class CredentialService {
       revokedAt: null,
     })
 
+    const presented = await this.presentCredential(credential)
+    await auditRecorder.recordCmsAction({
+      actorId,
+      applicationId: String(application._id),
+      action: 'ISSUE',
+      category: 'ACCESS',
+      entityType: 'API_CREDENTIAL',
+      entityId: presented.id,
+      summary: 'Issued an application API credential',
+      changes: {
+        environmentIds: { after: presented.environmentIds },
+      },
+    })
+
     return {
-      credential: await this.presentCredential(credential),
+      credential: presented,
       secret,
     }
   }
@@ -60,6 +76,7 @@ export class CredentialService {
   async rotate(
     applicationId: string,
     credentialId: string,
+    actorId: string,
   ): Promise<{ credential: PublicApiCredential; secret: string }> {
     const application = await findApplicationOrThrow(applicationId)
     const credential = await this.findCredentialOrThrow(
@@ -77,8 +94,19 @@ export class CredentialService {
     credential.keyHash = apiSecretService.hash(secret)
     await credential.save()
 
+    const presented = await this.presentCredential(credential)
+    await auditRecorder.recordCmsAction({
+      actorId,
+      applicationId: String(application._id),
+      action: 'ROTATE',
+      category: 'ACCESS',
+      entityType: 'API_CREDENTIAL',
+      entityId: presented.id,
+      summary: 'Rotated an application API credential',
+    })
+
     return {
-      credential: await this.presentCredential(credential),
+      credential: presented,
       secret,
     }
   }
@@ -86,6 +114,7 @@ export class CredentialService {
   async revoke(
     applicationId: string,
     credentialId: string,
+    actorId: string,
   ): Promise<PublicApiCredential> {
     const application = await findApplicationOrThrow(applicationId)
     const credential = await this.findCredentialOrThrow(
@@ -95,6 +124,15 @@ export class CredentialService {
     if (!credential.revokedAt) {
       credential.revokedAt = new Date()
       await credential.save()
+      await auditRecorder.recordCmsAction({
+        actorId,
+        applicationId: String(application._id),
+        action: 'REVOKE',
+        category: 'ACCESS',
+        entityType: 'API_CREDENTIAL',
+        entityId: String(credential._id),
+        summary: 'Revoked an application API credential',
+      })
     }
 
     return this.presentCredential(credential)

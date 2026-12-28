@@ -9,6 +9,17 @@ export class AuditEventRejectionRepository {
   }): Promise<void> {
     await AuditEventRejection.create(input)
   }
+
+  findPage(filter: Record<string, unknown>, skip: number, limit: number) {
+    return AuditEventRejection.find(filter)
+      .sort({ receivedAt: -1 })
+      .skip(skip)
+      .limit(limit)
+  }
+
+  count(filter: Record<string, unknown>) {
+    return AuditEventRejection.countDocuments(filter)
+  }
 }
 
 export const auditEventRejectionRepository = new AuditEventRejectionRepository()

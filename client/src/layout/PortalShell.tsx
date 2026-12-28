@@ -12,9 +12,11 @@ export function PortalShell() {
   const { user, logout } = useAuth()
   const location = useLocation()
   const isConfigurationsSection = location.pathname.startsWith('/configurations')
+  const isAuditSection = location.pathname.startsWith('/audit')
   const [isHistoryMenuOpen, setIsHistoryMenuOpen] = useState(
     isConfigurationsSection,
   )
+  const [isAuditMenuOpen, setIsAuditMenuOpen] = useState(isAuditSection)
   const visibleLeadingNavigation = leadingNavigation.filter(
     (item) => !item.superAdminOnly || user?.role === 'super_admin',
   )
@@ -85,12 +87,55 @@ export function PortalShell() {
             ) : null}
           </div>
 
-          <NavLink
-            to="/audit"
-            className={({ isActive }) => (isActive ? 'nav-link active' : 'nav-link')}
-          >
-            Audit logs
-          </NavLink>
+          <div className="nav-group">
+            <button
+              type="button"
+              className={
+                isAuditSection
+                  ? 'nav-link nav-dropdown active'
+                  : 'nav-link nav-dropdown'
+              }
+              aria-expanded={isAuditMenuOpen}
+              onClick={() => setIsAuditMenuOpen((current) => !current)}
+            >
+              <span>Audit logs</span>
+              <span
+                className={
+                  isAuditMenuOpen
+                    ? 'nav-dropdown-arrow open'
+                    : 'nav-dropdown-arrow'
+                }
+                aria-hidden="true"
+              />
+            </button>
+            {isAuditMenuOpen ? (
+              <div className="nav-submenu">
+                <NavLink
+                  to="/audit"
+                  end
+                  className={({ isActive }) =>
+                    isActive ||
+                    (location.pathname.startsWith('/audit/') &&
+                      !location.pathname.startsWith('/audit/rejections'))
+                      ? 'nav-link active'
+                      : 'nav-link'
+                  }
+                >
+                  Events
+                </NavLink>
+                {user?.role === 'super_admin' ? (
+                  <NavLink
+                    to="/audit/rejections"
+                    className={({ isActive }) =>
+                      isActive ? 'nav-link active' : 'nav-link'
+                    }
+                  >
+                    Rejected events
+                  </NavLink>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </nav>
         <div className="session-panel">
           <p className="session-name">{user?.name}</p>

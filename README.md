@@ -92,11 +92,14 @@ npm run dev:billing-portal
 
 ## Audit events
 
-Applications submit events to `POST /api/v1/audit-events` with an API credential that has the `audit:write` scope.
+Applications submit events to `POST /api/v1/audit-events` with an API credential that has the `audit:write` scope. Sample applications record those events through `AuditLogger` after a successful action.
+
+CMS also records its own actions through `AuditRecorder`: credential issue, rotate, and revoke; configuration publish, update, and rollback; share-grant create and status change; and password-reset completion. Those records never include API secrets, password values, or secret configuration values.
 
 - String fields have maximum lengths. `changes` must use `{ field: { before, after } }` and stay within 50 fields and 16 KB.
 - Field names that look like passwords, tokens, cookies, or keys are rejected. Secret values written into `summary` or change values are not scanned.
 - The ingest route is rate limited. CSV export asks you to narrow the filters when more than 1000 events match.
+- Portal search can filter by category. Super Admins can review rejected events at `/audit/rejections`.
 
 ## Delivery phases
 

@@ -12,7 +12,7 @@ export class AuditEventPresenter {
     return {
       id: String(event._id),
       eventId: event.eventId,
-      applicationId: String(event.applicationId),
+      applicationId: event.applicationId ? String(event.applicationId) : '',
       applicationName: application.name,
       appCode: application.appCode,
       environmentId: event.environmentId ? String(event.environmentId) : '',

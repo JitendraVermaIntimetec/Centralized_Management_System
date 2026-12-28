@@ -13,6 +13,7 @@ import { configurationRepository } from '../repositories/configurationRepository
 import { configurationVersionRepository } from '../repositories/configurationVersionRepository.js'
 import { environmentRepository } from '../repositories/environmentRepository.js'
 import { applicationAccessService } from './applicationAccess.js'
+import { auditRecorder } from './auditRecorder.js'
 import { configurationGroupService } from './configurationGroups.js'
 import { configurationValueParser } from './configurationValue.js'
 import { configurationVersionService } from './configurationVersions.js'
@@ -114,6 +115,20 @@ export class ConfigurationService {
       await environmentRepository.bumpConfigurationRevision(
         String(environment._id),
       )
+      await auditRecorder.recordCmsAction({
+        actorId: createdBy,
+        applicationId,
+        environmentId: String(environment._id),
+        action: 'CREATE',
+        category: 'CONFIGURATION',
+        entityType: 'CONFIGURATION',
+        entityId: String(configuration._id),
+        summary: `Published configuration ${key}`,
+        changes: {
+          key: { after: key },
+          dataType: { after: input.dataType },
+        },
+      })
       return toPublicConfiguration(configuration, group.name, false)
     } catch (error) {
       if (isDuplicateKeyError(error)) {
@@ -142,8 +157,25 @@ export class ConfigurationService {
     }
 
     if (input.value === undefined) {
+      const previousDescription = configuration.description
       configuration.description = input.description ?? configuration.description
       await configuration.save()
+      await auditRecorder.recordCmsAction({
+        actorId: user.id,
+        applicationId: String(configuration.applicationId),
+        environmentId: String(configuration.environmentId),
+        action: 'UPDATE',
+        category: 'CONFIGURATION',
+        entityType: 'CONFIGURATION',
+        entityId: String(configuration._id),
+        summary: `Updated configuration ${configuration.key}`,
+        changes: {
+          description: {
+            before: previousDescription,
+            after: configuration.description,
+          },
+        },
+      })
       return this.presentConfiguration(configuration)
     }
 
@@ -164,6 +196,21 @@ export class ConfigurationService {
     await environmentRepository.bumpConfigurationRevision(
       String(updatedConfiguration.environmentId),
     )
+    await auditRecorder.recordCmsAction({
+      actorId: user.id,
+      applicationId: String(updatedConfiguration.applicationId),
+      environmentId: String(updatedConfiguration.environmentId),
+      action: 'UPDATE',
+      category: 'CONFIGURATION',
+      entityType: 'CONFIGURATION',
+      entityId: String(updatedConfiguration._id),
+      summary: `Updated configuration ${updatedConfiguration.key}`,
+      changes: this.configurationValueChange(
+        updatedConfiguration,
+        configuration.currentVersion,
+        updatedConfiguration.currentVersion,
+      ),
+    })
     return this.presentConfiguration(updatedConfiguration)
   }
 
@@ -236,6 +283,22 @@ export class ConfigurationService {
     await environmentRepository.bumpConfigurationRevision(
       String(restoredConfiguration.environmentId),
     )
+    await auditRecorder.recordCmsAction({
+      actorId: user.id,
+      applicationId: String(restoredConfiguration.applicationId),
+      environmentId: String(restoredConfiguration.environmentId),
+      action: 'ROLLBACK',
+      category: 'CONFIGURATION',
+      entityType: 'CONFIGURATION',
+      entityId: String(restoredConfiguration._id),
+      summary: `Rolled back configuration ${restoredConfiguration.key} to version ${versionNumber}`,
+      changes: {
+        version: {
+          before: configuration.currentVersion,
+          after: restoredConfiguration.currentVersion,
+        },
+      },
+    })
     return this.presentConfiguration(restoredConfiguration)
   }
 
@@ -323,6 +386,19 @@ export class ConfigurationService {
     }
 
     return updatedConfiguration
+  }
+
+  private configurationValueChange(
+    configuration: ConfigurationDocument,
+    previousVersion: number,
+    nextVersion: number,
+  ) {
+    return {
+      version: { before: previousVersion, after: nextVersion },
+      value: configuration.isSecret
+        ? { after: 'updated' }
+        : { after: configuration.currentValue },
+    }
   }
 
   private async presentConfiguration(

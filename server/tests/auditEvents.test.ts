@@ -10,6 +10,7 @@ import { Environment } from '../src/models/environment.js'
 import { Membership } from '../src/models/membership.js'
 import { User, type PublicUser } from '../src/models/user.js'
 import { ingestAuditEventForCredential } from '../src/services/auditIngestion.js'
+import { auditRejectionSearchService } from '../src/services/auditRejectionSearch.js'
 import {
   exportAuditEventsForUser,
   getAuditEventForUser,
@@ -22,6 +23,7 @@ describe('audit event services', () => {
   let admin: PublicUser
   let auditor: PublicUser
   let outsider: PublicUser
+  let superAdmin: PublicUser
   let applicationId = ''
   let environmentId = ''
   let credential: AuthenticatedCredential
@@ -51,10 +53,18 @@ describe('audit event services', () => {
       role: 'developer',
       status: 'active',
     })
+    const superAdminUser = await User.create({
+      name: 'Super Admin',
+      email: 'super-admin-audit-test@example.com',
+      passwordHash: 'hash',
+      role: 'super_admin',
+      status: 'active',
+    })
 
     admin = toPublicUser(adminUser)
     auditor = toPublicUser(auditorUser)
     outsider = toPublicUser(outsiderUser)
+    superAdmin = toPublicUser(superAdminUser)
 
     const application = await Application.create({
       appCode: 'AUDITTEST',
@@ -287,6 +297,63 @@ describe('audit event services', () => {
     assert.equal(byAction.events[0]?.eventId, 'evt-search')
     assert.equal(byEntity.events[0]?.entity.id, 'inv-9')
     assert.equal(byCorrelation.events[0]?.context.requestId, 'corr-9')
+  })
+
+  it('searches by category', async () => {
+    await ingestAuditEventForCredential(credential, {
+      ...validEvent('evt-category'),
+      category: 'ACCESS',
+      action: 'LOGIN',
+    })
+
+    const byCategory = await searchAuditEventsForUser(admin, {
+      applicationId,
+      category: 'ACCESS',
+      action: 'LOGIN',
+      page: 1,
+      pageSize: 25,
+    })
+    const otherCategory = await searchAuditEventsForUser(admin, {
+      applicationId,
+      category: 'CONFIGURATION',
+      action: 'LOGIN',
+      page: 1,
+      pageSize: 25,
+    })
+
+    assert.equal(byCategory.total, 1)
+    assert.equal(byCategory.events[0]?.eventId, 'evt-category')
+    assert.equal(otherCategory.total, 0)
+  })
+
+  it('lets a Super Admin review rejected events and forbids other roles', async () => {
+    await assert.rejects(
+      () => ingestAuditEventForCredential(credential, { eventId: 'evt-rejected-list' }),
+      (error: unknown) =>
+        error instanceof HttpError && error.statusCode === 400,
+    )
+
+    const listed = await auditRejectionSearchService.listForSuperAdmin(superAdmin, {
+      applicationId,
+      page: 1,
+      pageSize: 25,
+    })
+    assert.equal(
+      listed.rejections.some((rejection) => rejection.eventId === 'evt-rejected-list'),
+      true,
+    )
+
+    await assert.rejects(
+      () =>
+        auditRejectionSearchService.listForSuperAdmin(admin, {
+          page: 1,
+          pageSize: 25,
+        }),
+      (error: unknown) =>
+        error instanceof HttpError &&
+        error.statusCode === 403 &&
+        error.message === 'Only a Super Admin can do this.',
+    )
   })
 
   it('hides audit events from users without application access', async () => {

@@ -36,11 +36,27 @@ export type AuditEvent = {
   receivedAt: string
 }
 
+export type AuditCategory =
+  | 'AUTHENTICATION'
+  | 'CONFIGURATION'
+  | 'USER_MANAGEMENT'
+  | 'DATA_CHANGE'
+  | 'ACCESS'
+
+export const auditCategoryOptions: { value: AuditCategory; label: string }[] = [
+  { value: 'AUTHENTICATION', label: 'Authentication' },
+  { value: 'CONFIGURATION', label: 'Configuration' },
+  { value: 'USER_MANAGEMENT', label: 'User management' },
+  { value: 'DATA_CHANGE', label: 'Data change' },
+  { value: 'ACCESS', label: 'Access' },
+]
+
 export type AuditSearchQuery = {
   applicationId?: string
   environmentId?: string
   actorId?: string
   action?: string
+  category?: AuditCategory
   entityType?: string
   entityId?: string
   correlationId?: string
@@ -48,6 +64,29 @@ export type AuditSearchQuery = {
   to?: string
   page?: number
   pageSize?: number
+}
+
+export type AuditRejection = {
+  id: string
+  applicationId: string
+  applicationName: string
+  appCode: string
+  eventId: string
+  reason: string
+  receivedAt: string
+}
+
+export type AuditRejectionQuery = {
+  applicationId?: string
+  page?: number
+  pageSize?: number
+}
+
+export type AuditRejectionSearchResult = {
+  rejections: AuditRejection[]
+  page: number
+  pageSize: number
+  total: number
 }
 
 export type AuditSearchResult = {
@@ -82,6 +121,16 @@ export class AuditEventsApi {
       `/api/v1/audit-events/${auditEventId}`,
     )
     return response.data.event
+  }
+
+  async searchRejections(
+    query: AuditRejectionQuery,
+  ): Promise<AuditRejectionSearchResult> {
+    const response = await apiClient.get<AuditRejectionSearchResult>(
+      '/api/v1/audit-events/rejections',
+      { params: query },
+    )
+    return response.data
   }
 
   async exportEvents(query: AuditSearchQuery): Promise<Blob> {
@@ -125,4 +174,10 @@ export function fetchAuditEvent(auditEventId: string): Promise<AuditEvent> {
 
 export function exportAuditEvents(query: AuditSearchQuery): Promise<Blob> {
   return auditEventsApi.exportEvents(query)
+}
+
+export function searchAuditRejections(
+  query: AuditRejectionQuery,
+): Promise<AuditRejectionSearchResult> {
+  return auditEventsApi.searchRejections(query)
 }

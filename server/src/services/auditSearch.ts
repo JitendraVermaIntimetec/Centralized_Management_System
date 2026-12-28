@@ -1,7 +1,11 @@
 import { z } from 'zod'
 import { HttpError } from '../http/errors.js'
 import { isObjectId } from '../http/objectId.js'
-import type { AuditEventDocument, PublicAuditEvent } from '../models/auditEvent.js'
+import {
+  auditCategories,
+  type AuditEventDocument,
+  type PublicAuditEvent,
+} from '../models/auditEvent.js'
 import type { PublicUser } from '../models/user.js'
 import { applicationRepository } from '../repositories/applicationRepository.js'
 import { auditEventRepository } from '../repositories/auditEventRepository.js'
@@ -16,6 +20,13 @@ export const auditSearchQuerySchema = z.object({
   environmentId: z.string().trim().optional(),
   actorId: z.string().trim().optional(),
   action: z.string().trim().optional(),
+  category: z
+    .union([
+      z.literal(''),
+      z.enum(auditCategories, 'Select a valid event category.'),
+    ])
+    .optional()
+    .transform((value) => (value ? value : undefined)),
   entityType: z.string().trim().optional(),
   entityId: z.string().trim().optional(),
   correlationId: z.string().trim().optional(),
@@ -79,11 +90,17 @@ export class AuditSearchService {
       throw new HttpError(404, 'Audit event was not found.')
     }
 
-    await applicationAccessService.loadApplicationAccess(
-      user,
-      String(event.applicationId),
-      'read',
-    )
+    if (!event.applicationId) {
+      if (user.role !== 'super_admin') {
+        throw new HttpError(403, 'You do not have access to this application.')
+      }
+    } else {
+      await applicationAccessService.loadApplicationAccess(
+        user,
+        String(event.applicationId),
+        'read',
+      )
+    }
     const [presented] = await this.presentAuditEvents([event])
     if (!presented) {
       throw new HttpError(404, 'Audit event was not found.')
@@ -136,9 +153,14 @@ export class AuditSearchService {
     } else {
       const applications =
         await applicationAccessService.listVisibleApplications(user)
-      filter.applicationId = {
-        $in: applications.map((application) => application._id),
-      }
+      filter.$or = [
+        {
+          applicationId: {
+            $in: applications.map((application) => application._id),
+          },
+        },
+        { applicationId: null },
+      ]
     }
 
     if (query.environmentId) {
@@ -153,6 +175,9 @@ export class AuditSearchService {
     }
     if (query.action?.trim()) {
       filter.action = query.action.trim()
+    }
+    if (query.category) {
+      filter.category = query.category
     }
     if (query.entityType?.trim()) {
       filter['entity.type'] = query.entityType.trim()
@@ -192,7 +217,13 @@ export class AuditSearchService {
     events: AuditEventDocument[],
   ): Promise<PublicAuditEvent[]> {
     const applicationIds = [
-      ...new Set(events.map((event) => String(event.applicationId))),
+      ...new Set(
+        events
+          .map((event) =>
+            event.applicationId ? String(event.applicationId) : '',
+          )
+          .filter((applicationId) => applicationId.length > 0),
+      ),
     ]
     const environmentIds = [
       ...new Set(
@@ -216,7 +247,9 @@ export class AuditSearchService {
     )
 
     return events.flatMap((event) => {
-      const application = applicationsById.get(String(event.applicationId))
+      const application = event.applicationId
+        ? applicationsById.get(String(event.applicationId))
+        : { name: 'CMS', appCode: 'CMS' }
       if (!application) {
         return []
       }
