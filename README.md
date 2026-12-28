@@ -43,7 +43,7 @@ The API stays available when MongoDB is down. The health response then reports `
 
 ## Password reset
 
-Use **Forgot password?** on the sign-in page. CMS emails a one-time reset link. In development, `MAIL_TRANSPORT=console` prints that email in the API terminal. Set `MAIL_TRANSPORT=smtp` and the SMTP values in `.env` to send real mail.
+Use **Forgot password?** on the sign-in page. CMS emails a one-time reset link. In development, `MAIL_TRANSPORT=console` prints that email in the API terminal. Set `MAIL_TRANSPORT=smtp` and the SMTP values in `.env` to send real mail. Outside development and test, `smtp` is required. Resetting a password signs out existing sessions, and each account can request one reset link per `PASSWORD_RESET_COOLDOWN_MS`. When the API runs behind a reverse proxy, set `TRUST_PROXY_HOPS` to the number of proxies so rate limits apply to each client.
 
 For Gmail, turn on 2-Step Verification, create an App Password, and set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, and the same Gmail address in `SMTP_USER` and `MAIL_FROM`. Use the App Password as `SMTP_PASS`.
 

@@ -30,7 +30,11 @@ export async function requireAuth(
     }
 
     const user = await userRepository.findById(claims.userId)
-    if (!user || user.status !== 'active') {
+    if (
+      !user ||
+      user.status !== 'active' ||
+      (user.sessionVersion ?? 0) !== claims.sessionVersion
+    ) {
       throw new HttpError(401, 'Sign in to continue.')
     }
 

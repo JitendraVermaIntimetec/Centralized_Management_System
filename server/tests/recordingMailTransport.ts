@@ -1,5 +1,5 @@
-import type { MailMessage } from './mailMessage.js'
-import type { MailTransport } from './mailTransport.js'
+import type { MailMessage } from '../src/mail/mailMessage.js'
+import type { MailTransport } from '../src/mail/mailTransport.js'
 
 export class RecordingMailTransport implements MailTransport {
   readonly sentMessages: MailMessage[] = []

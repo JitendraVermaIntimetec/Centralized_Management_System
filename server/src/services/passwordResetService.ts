@@ -14,6 +14,14 @@ const invalidResetLinkMessage = 'This reset link is invalid or has expired.'
 export class PasswordResetService {
   constructor(private readonly mail: MailService = mailService) {}
 
+  // Runs in the background so response time does not reveal whether the email exists.
+  startResetRequest(email: string): void {
+    this.requestReset(email).catch((error: unknown) => {
+      console.error('Unable to send password reset email.')
+      console.error(error)
+    })
+  }
+
   async requestReset(email: string): Promise<void> {
     const user = await userRepository.findByEmail(email)
     if (!user || user.status !== 'active') {
@@ -21,6 +29,15 @@ export class PasswordResetService {
     }
 
     const issuedAt = new Date()
+    const claimedUser = await userRepository.claimPasswordResetRequest(
+      user._id,
+      issuedAt,
+      new Date(issuedAt.getTime() - env.passwordResetCooldownMs),
+    )
+    if (!claimedUser) {
+      return
+    }
+
     await passwordResetTokenRepository.invalidateUnusedForUser(
       user._id,
       issuedAt,
@@ -33,16 +50,11 @@ export class PasswordResetService {
       expiresAt: new Date(issuedAt.getTime() + env.passwordResetTokenTtlMs),
     })
 
-    try {
-      await this.mail.sendPasswordReset({
-        to: user.email,
-        name: user.name,
-        resetUrl: this.resetUrl(rawToken),
-      })
-    } catch (error) {
-      console.error('Unable to send password reset email.')
-      console.error(error)
-    }
+    await this.mail.sendPasswordReset({
+      to: user.email,
+      name: user.name,
+      resetUrl: this.resetUrl(rawToken),
+    })
   }
 
   async resetPassword(input: { token: string; password: string }): Promise<void> {
@@ -60,7 +72,7 @@ export class PasswordResetService {
       throw new HttpError(400, invalidResetLinkMessage)
     }
 
-    await userRepository.updatePasswordHash(
+    await userRepository.replacePasswordAndRevokeSessions(
       String(user._id),
       await passwordHasher.hash(input.password),
     )

@@ -43,13 +43,8 @@ const authRateLimit = rateLimit({
   message: { error: { message: 'Too many attempts. Try again later.' } },
 })
 
-const passwordResetRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: { message: 'Too many attempts. Try again later.' } },
-})
+const forgotPasswordRateLimit = createPasswordResetRateLimit()
+const resetPasswordRateLimit = createPasswordResetRateLimit()
 
 export const authRouter = Router()
 
@@ -65,8 +60,10 @@ authRouter.get('/signup-status', requireDatabase, async (_request, response, nex
 
 authRouter.post('/signup', requireDatabase, async (request, response, next) => {
   try {
-    const user = await authService.signup(signupSchema.parse(request.body))
-    authService.startSession(response, user)
+    const user = await authService.signup(
+      response,
+      signupSchema.parse(request.body),
+    )
     response.status(201).json({ user })
   } catch (error) {
     next(error)
@@ -75,8 +72,10 @@ authRouter.post('/signup', requireDatabase, async (request, response, next) => {
 
 authRouter.post('/login', requireDatabase, async (request, response, next) => {
   try {
-    const user = await authService.login(loginSchema.parse(request.body))
-    authService.startSession(response, user)
+    const user = await authService.login(
+      response,
+      loginSchema.parse(request.body),
+    )
     response.json({ user })
   } catch (error) {
     next(error)
@@ -85,12 +84,12 @@ authRouter.post('/login', requireDatabase, async (request, response, next) => {
 
 authRouter.post(
   '/forgot-password',
-  passwordResetRateLimit,
+  forgotPasswordRateLimit,
   requireDatabase,
-  async (request, response, next) => {
+  (request, response, next) => {
     try {
       const input = forgotPasswordSchema.parse(request.body)
-      await passwordResetService.requestReset(input.email)
+      passwordResetService.startResetRequest(input.email)
       response.json({ message: passwordResetRequestMessage })
     } catch (error) {
       next(error)
@@ -100,7 +99,7 @@ authRouter.post(
 
 authRouter.post(
   '/reset-password',
-  passwordResetRateLimit,
+  resetPasswordRateLimit,
   requireDatabase,
   async (request, response, next) => {
     try {
@@ -124,3 +123,13 @@ authRouter.post('/logout', (_request, response) => {
   authService.endSession(response)
   response.status(204).send()
 })
+
+function createPasswordResetRateLimit() {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: { message: 'Too many attempts. Try again later.' } },
+  })
+}

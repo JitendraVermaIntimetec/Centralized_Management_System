@@ -28,6 +28,8 @@ export type UserDocument = mongoose.Document & {
   name: string
   email: string
   passwordHash: string
+  sessionVersion: number
+  passwordResetRequestedAt: Date | null
   role: PlatformRole
   status: UserStatus
   createdAt: Date
@@ -44,6 +46,8 @@ const userSchema = new mongoose.Schema<UserDocument>(
       trim: true,
     },
     passwordHash: { type: String, required: true },
+    sessionVersion: { type: Number, required: true, default: 0 },
+    passwordResetRequestedAt: { type: Date, default: null },
     role: { type: String, enum: platformRoles, required: true },
     status: { type: String, enum: userStatuses, required: true, default: 'active' },
   },
