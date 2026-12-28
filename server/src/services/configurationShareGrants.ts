@@ -106,6 +106,7 @@ export class ConfigurationShareGrantService {
       scope,
     )
 
+    let presented: PublicShareGrant
     try {
       const grant = await shareGrantRepository.create({
         sourceApplicationId,
@@ -116,28 +117,29 @@ export class ConfigurationShareGrantService {
         grantedBy: user.id,
         status: 'active',
       })
-      const presented = await this.presentShareGrant(grant)
-      await auditRecorder.recordCmsAction({
-        actorId: user.id,
-        applicationId: sourceApplicationId,
-        environmentId: String(environment._id),
-        action: 'CREATE',
-        category: 'CONFIGURATION',
-        entityType: 'SHARE_GRANT',
-        entityId: presented.id,
-        summary: `Shared configuration with ${presented.targetAppCode}`,
-        changes: {
-          targetApplicationId: { after: presented.targetApplicationId },
-          status: { after: presented.status },
-        },
-      })
-      return presented
+      presented = await this.presentShareGrant(grant)
     } catch (error) {
       if (isDuplicateKeyError(error)) {
         throw new HttpError(409, 'This share grant already exists.')
       }
       throw error
     }
+
+    await auditRecorder.recordCmsAction({
+      actorId: user.id,
+      applicationId: sourceApplicationId,
+      environmentId: String(environment._id),
+      action: 'CREATE',
+      category: 'CONFIGURATION',
+      entityType: 'SHARE_GRANT',
+      entityId: presented.id,
+      summary: `Shared configuration with ${presented.targetAppCode}`,
+      changes: {
+        targetApplicationId: { after: presented.targetApplicationId },
+        status: { after: presented.status },
+      },
+    })
+    return presented
   }
 
   async updateShareGrantStatusForUser(

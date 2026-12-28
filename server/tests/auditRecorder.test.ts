@@ -6,7 +6,8 @@ import { Application } from '../src/models/application.js'
 import { AuditEvent } from '../src/models/auditEvent.js'
 import { Environment } from '../src/models/environment.js'
 import { Membership } from '../src/models/membership.js'
-import { User, type PublicUser } from '../src/models/user.js'
+import { toPublicUser, User, type PublicUser } from '../src/models/user.js'
+import { auditEventRepository } from '../src/repositories/auditEventRepository.js'
 import { createConfigurationGroup } from '../src/services/configurationGroups.js'
 import {
   createShareGrantForUser,
@@ -41,13 +42,7 @@ describe('CMS audit recorder', () => {
       role: 'application_admin',
       status: 'active',
     })
-    admin = {
-      id: String(adminUser._id),
-      name: adminUser.name,
-      email: adminUser.email,
-      role: adminUser.role,
-      status: adminUser.status,
-    }
+    admin = toPublicUser(adminUser)
 
     const application = await Application.create({
       appCode: 'RECORDER',
@@ -150,6 +145,32 @@ describe('CMS audit recorder', () => {
     )
     assert.equal(serialized.includes(issued.secret), false)
     assert.equal(serialized.includes(rotated.secret), false)
+  })
+
+  it('still returns a rotated secret when the audit write fails', async () => {
+    const originalCreate = auditEventRepository.create.bind(auditEventRepository)
+    auditEventRepository.create = async () => {
+      throw new Error('audit write failed')
+    }
+
+    try {
+      const issued = await credentialService.issue(
+        applicationId,
+        { environmentIds: [environmentId] },
+        admin.id,
+      )
+      const rotated = await credentialService.rotate(
+        applicationId,
+        issued.credential.id,
+        admin.id,
+      )
+
+      assert.ok(issued.secret)
+      assert.ok(rotated.secret)
+      assert.notEqual(rotated.secret, issued.secret)
+    } finally {
+      auditEventRepository.create = originalCreate
+    }
   })
 
   it('records share-grant create and status change', async () => {

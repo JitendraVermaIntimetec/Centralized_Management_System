@@ -36,20 +36,15 @@ export type AuditEvent = {
   receivedAt: string
 }
 
-export type AuditCategory =
-  | 'AUTHENTICATION'
-  | 'CONFIGURATION'
-  | 'USER_MANAGEMENT'
-  | 'DATA_CHANGE'
-  | 'ACCESS'
-
-export const auditCategoryOptions: { value: AuditCategory; label: string }[] = [
+export const auditCategoryOptions = [
   { value: 'AUTHENTICATION', label: 'Authentication' },
   { value: 'CONFIGURATION', label: 'Configuration' },
   { value: 'USER_MANAGEMENT', label: 'User management' },
   { value: 'DATA_CHANGE', label: 'Data change' },
   { value: 'ACCESS', label: 'Access' },
-]
+] as const
+
+export type AuditCategory = (typeof auditCategoryOptions)[number]['value']
 
 export type AuditSearchQuery = {
   applicationId?: string

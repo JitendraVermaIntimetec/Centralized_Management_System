@@ -18,20 +18,25 @@ export type CmsAuditActionInput = {
 export class AuditRecorder {
   async recordCmsAction(input: CmsAuditActionInput): Promise<void> {
     const recordedAt = new Date()
-    await auditEventRepository.create({
-      eventId: this.eventId(input),
-      applicationId: input.applicationId ?? null,
-      environmentId: input.environmentId ?? null,
-      actor: { id: input.actorId, type: 'USER' },
-      action: input.action,
-      category: input.category,
-      entity: { type: input.entityType, id: input.entityId },
-      summary: input.summary,
-      changes: input.changes ?? {},
-      context: {},
-      eventTime: recordedAt,
-      receivedAt: recordedAt,
-    })
+    try {
+      await auditEventRepository.create({
+        eventId: this.eventId(input),
+        applicationId: input.applicationId ?? null,
+        environmentId: input.environmentId ?? null,
+        actor: { id: input.actorId, type: 'USER' },
+        action: input.action,
+        category: input.category,
+        entity: { type: input.entityType, id: input.entityId },
+        summary: input.summary,
+        changes: input.changes ?? {},
+        context: {},
+        eventTime: recordedAt,
+        receivedAt: recordedAt,
+      })
+    } catch (error) {
+      console.error('Unable to record CMS audit event.')
+      console.error(error)
+    }
   }
 
   async recordCmsActionForUserApplications(
@@ -58,10 +63,7 @@ export class AuditRecorder {
   }
 
   private eventId(input: CmsAuditActionInput): string {
-    return `cms-${input.action.toLowerCase()}-${input.entityId}-${randomUUID()}`.slice(
-      0,
-      128,
-    )
+    return `cms-${input.action.toLowerCase()}-${input.entityId}-${randomUUID()}`
   }
 }
 

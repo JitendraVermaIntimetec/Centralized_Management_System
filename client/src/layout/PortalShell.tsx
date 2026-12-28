@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
+import { NavDropdown } from './NavDropdown'
 
 const leadingNavigation = [
   { to: '/', label: 'Overview', end: true, superAdminOnly: false },
@@ -41,101 +42,40 @@ export function PortalShell() {
             </NavLink>
           ))}
 
-          <div className="nav-group">
-            <button
-              type="button"
-              className={
-                isConfigurationsSection
-                  ? 'nav-link nav-dropdown active'
-                  : 'nav-link nav-dropdown'
-              }
-              aria-expanded={isHistoryMenuOpen}
-              onClick={() => setIsHistoryMenuOpen((current) => !current)}
-            >
-              <span>Configurations</span>
-              <span
-                className={
-                  isHistoryMenuOpen
-                    ? 'nav-dropdown-arrow open'
-                    : 'nav-dropdown-arrow'
-                }
-                aria-hidden="true"
-              />
-            </button>
-            {isHistoryMenuOpen ? (
-              <div className="nav-submenu">
-                <NavLink
-                  to="/configurations"
-                  end
-                  className={({ isActive }) =>
-                    isActive ? 'nav-link active' : 'nav-link'
-                  }
-                >
-                  Keys
-                </NavLink>
-                <NavLink
-                  to="/configurations/history"
-                  className={({ isActive }) =>
-                    isActive || location.pathname.endsWith('/history')
-                      ? 'nav-link active'
-                      : 'nav-link'
-                  }
-                >
-                  History
-                </NavLink>
-              </div>
-            ) : null}
-          </div>
+          <NavDropdown
+            label="Configurations"
+            isSectionActive={isConfigurationsSection}
+            isOpen={isHistoryMenuOpen}
+            onToggle={() => setIsHistoryMenuOpen((current) => !current)}
+            links={[
+              { to: '/configurations', label: 'Keys', end: true },
+              {
+                to: '/configurations/history',
+                label: 'History',
+                isActive: (isActive) =>
+                  isActive || location.pathname.endsWith('/history'),
+              },
+            ]}
+          />
 
-          <div className="nav-group">
-            <button
-              type="button"
-              className={
-                isAuditSection
-                  ? 'nav-link nav-dropdown active'
-                  : 'nav-link nav-dropdown'
-              }
-              aria-expanded={isAuditMenuOpen}
-              onClick={() => setIsAuditMenuOpen((current) => !current)}
-            >
-              <span>Audit logs</span>
-              <span
-                className={
-                  isAuditMenuOpen
-                    ? 'nav-dropdown-arrow open'
-                    : 'nav-dropdown-arrow'
-                }
-                aria-hidden="true"
-              />
-            </button>
-            {isAuditMenuOpen ? (
-              <div className="nav-submenu">
-                <NavLink
-                  to="/audit"
-                  end
-                  className={({ isActive }) =>
-                    isActive ||
-                    (location.pathname.startsWith('/audit/') &&
-                      !location.pathname.startsWith('/audit/rejections'))
-                      ? 'nav-link active'
-                      : 'nav-link'
-                  }
-                >
-                  Events
-                </NavLink>
-                {user?.role === 'super_admin' ? (
-                  <NavLink
-                    to="/audit/rejections"
-                    className={({ isActive }) =>
-                      isActive ? 'nav-link active' : 'nav-link'
-                    }
-                  >
-                    Rejected events
-                  </NavLink>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          <NavDropdown
+            label="Audit logs"
+            isSectionActive={isAuditSection}
+            isOpen={isAuditMenuOpen}
+            onToggle={() => setIsAuditMenuOpen((current) => !current)}
+            links={[
+              {
+                to: '/audit',
+                label: 'Events',
+                end: true,
+                isActive: (isActive) =>
+                  isActive || isAuditEventDetailPath(location.pathname),
+              },
+              ...(user?.role === 'super_admin'
+                ? [{ to: '/audit/rejections', label: 'Rejected events' }]
+                : []),
+            ]}
+          />
         </nav>
         <div className="session-panel">
           <p className="session-name">{user?.name}</p>
@@ -149,5 +89,11 @@ export function PortalShell() {
         <Outlet />
       </main>
     </div>
+  )
+}
+
+function isAuditEventDetailPath(pathname: string): boolean {
+  return (
+    pathname.startsWith('/audit/') && !pathname.startsWith('/audit/rejections')
   )
 }

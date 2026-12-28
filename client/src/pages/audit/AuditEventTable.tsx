@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { AuditEvent } from '../../api/auditEvents'
+import { AuditPagination } from './AuditPagination'
 
 export function AuditEventTable({
   events,
@@ -60,25 +61,12 @@ export function AuditEventTable({
         </table>
       </div>
 
-      <div className="audit-pagination">
-        <button
-          type="button"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1 || isSearching}
-        >
-          Previous
-        </button>
-        <p>
-          Page {page} of {pageCount}
-        </p>
-        <button
-          type="button"
-          onClick={() => onPageChange(page + 1)}
-          disabled={page >= pageCount || isSearching}
-        >
-          Next
-        </button>
-      </div>
+      <AuditPagination
+        page={page}
+        pageCount={pageCount}
+        isLoading={isSearching}
+        onChange={onPageChange}
+      />
     </>
   )
 }

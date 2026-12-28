@@ -12,6 +12,9 @@ import { auditEventRepository } from '../repositories/auditEventRepository.js'
 import { environmentRepository } from '../repositories/environmentRepository.js'
 import { applicationAccessService } from './applicationAccess.js'
 import { auditEventPresenter } from './auditPresentation.js'
+import { auditRecorder } from './auditRecorder.js'
+
+const cmsAsApplication = { name: 'CMS', appCode: 'CMS' }
 
 export const auditExportRowLimit = 1000
 
@@ -131,7 +134,15 @@ export class AuditSearchService {
       auditExportRowLimit,
     )
     const presented = await this.presentAuditEvents(events)
-    await this.recordAuditExport(user, query.applicationId, presented.length)
+    await auditRecorder.recordCmsAction({
+      actorId: user.id,
+      applicationId: query.applicationId,
+      action: 'EXPORT',
+      category: 'ACCESS',
+      entityType: 'AUDIT_EXPORT',
+      entityId: query.applicationId,
+      summary: `Exported ${presented.length} audit events`,
+    })
 
     return this.toAuditCsv(presented)
   }
@@ -150,17 +161,6 @@ export class AuditSearchService {
       filter.applicationId = query.applicationId
     } else if (user.role !== 'super_admin') {
       throw new HttpError(400, 'Select an application to search audit events.')
-    } else {
-      const applications =
-        await applicationAccessService.listVisibleApplications(user)
-      filter.$or = [
-        {
-          applicationId: {
-            $in: applications.map((application) => application._id),
-          },
-        },
-        { applicationId: null },
-      ]
     }
 
     if (query.environmentId) {
@@ -247,9 +247,7 @@ export class AuditSearchService {
     )
 
     return events.flatMap((event) => {
-      const application = event.applicationId
-        ? applicationsById.get(String(event.applicationId))
-        : { name: 'CMS', appCode: 'CMS' }
+      const application = this.resolveApplication(event, applicationsById)
       if (!application) {
         return []
       }
@@ -266,25 +264,15 @@ export class AuditSearchService {
     })
   }
 
-  private async recordAuditExport(
-    user: PublicUser,
-    applicationId: string,
-    exportedCount: number,
-  ): Promise<void> {
-    await auditEventRepository.create({
-      eventId: `cms-export-${user.id}-${Date.now()}`,
-      applicationId,
-      environmentId: null,
-      actor: { id: user.id, type: 'USER' },
-      action: 'EXPORT',
-      category: 'ACCESS',
-      entity: { type: 'AUDIT_EXPORT', id: applicationId },
-      summary: `Exported ${exportedCount} audit events`,
-      changes: {},
-      context: {},
-      eventTime: new Date(),
-      receivedAt: new Date(),
-    })
+  private resolveApplication(
+    event: AuditEventDocument,
+    applicationsById: Map<string, { name: string; appCode: string }>,
+  ) {
+    if (!event.applicationId) {
+      return cmsAsApplication
+    }
+
+    return applicationsById.get(String(event.applicationId))
   }
 
   private toAuditCsv(events: PublicAuditEvent[]): string {

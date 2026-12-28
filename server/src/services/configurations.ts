@@ -84,8 +84,9 @@ export class ConfigurationService {
       'Initial publish',
     )
 
+    let configuration: ConfigurationDocument
     try {
-      const configuration = await configurationRepository.create({
+      configuration = await configurationRepository.create({
         applicationId,
         environmentId: environment._id,
         groupId: group._id,
@@ -115,21 +116,6 @@ export class ConfigurationService {
       await environmentRepository.bumpConfigurationRevision(
         String(environment._id),
       )
-      await auditRecorder.recordCmsAction({
-        actorId: createdBy,
-        applicationId,
-        environmentId: String(environment._id),
-        action: 'CREATE',
-        category: 'CONFIGURATION',
-        entityType: 'CONFIGURATION',
-        entityId: String(configuration._id),
-        summary: `Published configuration ${key}`,
-        changes: {
-          key: { after: key },
-          dataType: { after: input.dataType },
-        },
-      })
-      return toPublicConfiguration(configuration, group.name, false)
     } catch (error) {
       if (isDuplicateKeyError(error)) {
         throw new HttpError(
@@ -139,6 +125,18 @@ export class ConfigurationService {
       }
       throw error
     }
+
+    await this.recordConfigurationEvent(
+      configuration,
+      createdBy,
+      'CREATE',
+      `Published configuration ${key}`,
+      {
+        key: { after: key },
+        dataType: { after: input.dataType },
+      },
+    )
+    return toPublicConfiguration(configuration, group.name, false)
   }
 
   async updateConfigurationForUser(
@@ -160,22 +158,18 @@ export class ConfigurationService {
       const previousDescription = configuration.description
       configuration.description = input.description ?? configuration.description
       await configuration.save()
-      await auditRecorder.recordCmsAction({
-        actorId: user.id,
-        applicationId: String(configuration.applicationId),
-        environmentId: String(configuration.environmentId),
-        action: 'UPDATE',
-        category: 'CONFIGURATION',
-        entityType: 'CONFIGURATION',
-        entityId: String(configuration._id),
-        summary: `Updated configuration ${configuration.key}`,
-        changes: {
+      await this.recordConfigurationEvent(
+        configuration,
+        user.id,
+        'UPDATE',
+        `Updated configuration ${configuration.key}`,
+        {
           description: {
             before: previousDescription,
             after: configuration.description,
           },
         },
-      })
+      )
       return this.presentConfiguration(configuration)
     }
 
@@ -196,21 +190,17 @@ export class ConfigurationService {
     await environmentRepository.bumpConfigurationRevision(
       String(updatedConfiguration.environmentId),
     )
-    await auditRecorder.recordCmsAction({
-      actorId: user.id,
-      applicationId: String(updatedConfiguration.applicationId),
-      environmentId: String(updatedConfiguration.environmentId),
-      action: 'UPDATE',
-      category: 'CONFIGURATION',
-      entityType: 'CONFIGURATION',
-      entityId: String(updatedConfiguration._id),
-      summary: `Updated configuration ${updatedConfiguration.key}`,
-      changes: this.configurationValueChange(
+    await this.recordConfigurationEvent(
+      updatedConfiguration,
+      user.id,
+      'UPDATE',
+      `Updated configuration ${updatedConfiguration.key}`,
+      this.configurationValueChange(
         updatedConfiguration,
         configuration.currentVersion,
         updatedConfiguration.currentVersion,
       ),
-    })
+    )
     return this.presentConfiguration(updatedConfiguration)
   }
 
@@ -283,22 +273,18 @@ export class ConfigurationService {
     await environmentRepository.bumpConfigurationRevision(
       String(restoredConfiguration.environmentId),
     )
-    await auditRecorder.recordCmsAction({
-      actorId: user.id,
-      applicationId: String(restoredConfiguration.applicationId),
-      environmentId: String(restoredConfiguration.environmentId),
-      action: 'ROLLBACK',
-      category: 'CONFIGURATION',
-      entityType: 'CONFIGURATION',
-      entityId: String(restoredConfiguration._id),
-      summary: `Rolled back configuration ${restoredConfiguration.key} to version ${versionNumber}`,
-      changes: {
+    await this.recordConfigurationEvent(
+      restoredConfiguration,
+      user.id,
+      'ROLLBACK',
+      `Rolled back configuration ${restoredConfiguration.key} to version ${versionNumber}`,
+      {
         version: {
           before: configuration.currentVersion,
           after: restoredConfiguration.currentVersion,
         },
       },
-    })
+    )
     return this.presentConfiguration(restoredConfiguration)
   }
 
@@ -386,6 +372,26 @@ export class ConfigurationService {
     }
 
     return updatedConfiguration
+  }
+
+  private async recordConfigurationEvent(
+    configuration: ConfigurationDocument,
+    actorId: string,
+    action: string,
+    summary: string,
+    changes: Record<string, { before?: unknown; after?: unknown }>,
+  ): Promise<void> {
+    await auditRecorder.recordCmsAction({
+      actorId,
+      applicationId: String(configuration.applicationId),
+      environmentId: String(configuration.environmentId),
+      action,
+      category: 'CONFIGURATION',
+      entityType: 'CONFIGURATION',
+      entityId: String(configuration._id),
+      summary,
+      changes,
+    })
   }
 
   private configurationValueChange(

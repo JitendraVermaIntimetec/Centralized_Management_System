@@ -1,15 +1,10 @@
 import type { SampleAppConfig } from './config.js'
 import type { CmsAuditEventInput, CmsClient } from './cmsClient.js'
 
-export type SampleAuditInput = {
-  eventId: string
-  eventTime: string
-  action: string
-  category?: string
-  entity: { type: string; id: string }
-  summary?: string
-  changes?: Record<string, { before?: unknown; after?: unknown }>
-}
+export type SampleAuditInput = Omit<
+  CmsAuditEventInput,
+  'environment' | 'actor' | 'context'
+>
 
 export class AuditLogger {
   constructor(

@@ -94,7 +94,7 @@ npm run dev:billing-portal
 
 Applications submit events to `POST /api/v1/audit-events` with an API credential that has the `audit:write` scope. Sample applications record those events through `AuditLogger` after a successful action.
 
-CMS also records its own actions through `AuditRecorder`: credential issue, rotate, and revoke; configuration publish, update, and rollback; share-grant create and status change; and password-reset completion. Those records never include API secrets, password values, or secret configuration values.
+CMS also records its own actions through `AuditRecorder`: credential issue, rotate, and revoke; configuration publish, update, and rollback; share-grant create and status change; audit export; and password-reset completion. Those records never include API secrets, password values, or secret configuration values. If the audit write fails after the action succeeds, CMS logs the failure and still returns the result so a rotated credential is not lost.
 
 - String fields have maximum lengths. `changes` must use `{ field: { before, after } }` and stay within 50 fields and 16 KB.
 - Field names that look like passwords, tokens, cookies, or keys are rejected. Secret values written into `summary` or change values are not scanned.
