@@ -23,6 +23,28 @@ export class ConfigurationVersionRepository {
   find(filter: Record<string, unknown>) {
     return ConfigurationVersion.find(filter)
   }
+
+  findNewestMatching(filter: Record<string, unknown>, limit: number) {
+    return ConfigurationVersion.aggregate<{
+      _id: unknown
+      version: number
+      value: unknown
+      createdAt: Date
+    }>([
+      { $match: filter },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: '$configurationId',
+          version: { $first: '$version' },
+          value: { $first: '$value' },
+          createdAt: { $first: '$createdAt' },
+        },
+      },
+      { $sort: { createdAt: -1 } },
+      { $limit: limit },
+    ])
+  }
 }
 
 export const configurationVersionRepository =

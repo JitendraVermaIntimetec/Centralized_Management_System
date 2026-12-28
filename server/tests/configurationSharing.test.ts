@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { grantScopeKey } from '../src/models/configurationShareGrant.js'
 import { mergeSharedSnapshots } from '../src/services/configurationShareGrants.js'
 import { toPublicConfigurationVersion } from '../src/models/configurationVersion.js'
 import type { ConfigurationVersionDocument } from '../src/models/configurationVersion.js'
+
+describe('share grant scope', () => {
+  it('builds the same canonical key for the same selected keys', () => {
+    assert.equal(
+      grantScopeKey(null, ['b', 'a']),
+      grantScopeKey(null, ['a', 'b']),
+    )
+    assert.equal(grantScopeKey('group-1', []), 'group:group-1')
+  })
+})
 
 describe('shared configuration snapshots', () => {
   it('merges grants from the same source application without duplicating keys', () => {

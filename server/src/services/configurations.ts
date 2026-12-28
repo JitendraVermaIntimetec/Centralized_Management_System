@@ -12,10 +12,14 @@ import type { PublicUser } from '../models/user.js'
 import { configurationRepository } from '../repositories/configurationRepository.js'
 import { configurationVersionRepository } from '../repositories/configurationVersionRepository.js'
 import { environmentRepository } from '../repositories/environmentRepository.js'
-import { applicationAccessService } from './applicationAccess.js'
+import {
+  applicationAccessService,
+  type ApplicationAccess,
+} from './applicationAccess.js'
 import { configurationGroupService } from './configurationGroups.js'
 import { configurationValueParser } from './configurationValue.js'
 import { configurationVersionService } from './configurationVersions.js'
+import { environmentRevisionService } from './environmentRevision.js'
 
 export type CreateConfigurationInput = {
   groupId: string
@@ -111,7 +115,8 @@ export class ConfigurationService {
         throw error
       }
 
-      await environmentRepository.bumpConfigurationRevision(
+      await environmentRevisionService.bumpPublishedEnvironmentRevisions(
+        applicationId,
         String(environment._id),
       )
       return toPublicConfiguration(configuration, group.name, false)
@@ -161,7 +166,8 @@ export class ConfigurationService {
       user.id,
       input.description,
     )
-    await environmentRepository.bumpConfigurationRevision(
+    await environmentRevisionService.bumpPublishedEnvironmentRevisions(
+      String(updatedConfiguration.applicationId),
       String(updatedConfiguration.environmentId),
     )
     return this.presentConfiguration(updatedConfiguration)
@@ -171,14 +177,9 @@ export class ConfigurationService {
     user: PublicUser,
     configurationId: string,
   ): Promise<{ configuration: PublicConfiguration; canWrite: boolean }> {
-    const configuration = await this.loadReadableConfiguration(
+    const { configuration, access } = await this.loadReadableConfiguration(
       user,
       configurationId,
-    )
-    const access = await applicationAccessService.loadApplicationAccess(
-      user,
-      String(configuration.applicationId),
-      'read',
     )
 
     return {
@@ -190,14 +191,17 @@ export class ConfigurationService {
   async loadReadableConfiguration(
     user: PublicUser,
     configurationId: string,
-  ): Promise<ConfigurationDocument> {
+  ): Promise<{
+    configuration: ConfigurationDocument
+    access: ApplicationAccess
+  }> {
     const configuration = await this.findConfigurationOrThrow(configurationId)
-    await applicationAccessService.loadApplicationAccess(
+    const access = await applicationAccessService.loadApplicationAccess(
       user,
       String(configuration.applicationId),
       'read',
     )
-    return configuration
+    return { configuration, access }
   }
 
   async rollbackConfigurationForUser(
@@ -233,7 +237,8 @@ export class ConfigurationService {
       ),
       user.id,
     )
-    await environmentRepository.bumpConfigurationRevision(
+    await environmentRevisionService.bumpPublishedEnvironmentRevisions(
+      String(restoredConfiguration.applicationId),
       String(restoredConfiguration.environmentId),
     )
     return this.presentConfiguration(restoredConfiguration)
@@ -251,7 +256,8 @@ export class ConfigurationService {
     if (configuration.status !== status) {
       configuration.status = status
       await configuration.save()
-      await environmentRepository.bumpConfigurationRevision(
+      await environmentRevisionService.bumpPublishedEnvironmentRevisions(
+        String(configuration.applicationId),
         String(configuration.environmentId),
       )
     }
@@ -421,7 +427,10 @@ export function getConfigurationForUser(
 export function loadReadableConfiguration(
   user: PublicUser,
   configurationId: string,
-): Promise<ConfigurationDocument> {
+): Promise<{
+  configuration: ConfigurationDocument
+  access: ApplicationAccess
+}> {
   return configurationService.loadReadableConfiguration(user, configurationId)
 }
 

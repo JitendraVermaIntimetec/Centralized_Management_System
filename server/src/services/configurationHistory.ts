@@ -41,15 +41,21 @@ export type ConfigurationHistorySearchResult = {
   createdAt: string
 }
 
+export type ConfigurationHistorySearchResponse = {
+  results: ConfigurationHistorySearchResult[]
+  truncated: boolean
+}
+
 export class ConfigurationHistoryService {
   async listConfigurationVersionsForUser(
     user: PublicUser,
     configurationId: string,
   ): Promise<PublicConfigurationVersion[]> {
-    const configuration = await configurationService.loadReadableConfiguration(
-      user,
-      configurationId,
-    )
+    const { configuration } =
+      await configurationService.loadReadableConfiguration(
+        user,
+        configurationId,
+      )
     const versions = await configurationVersionRepository.findByConfiguration(
       configuration._id,
     )
@@ -69,7 +75,7 @@ export class ConfigurationHistoryService {
   async searchConfigurationHistoryForUser(
     user: PublicUser,
     query: ConfigurationHistorySearchQuery,
-  ): Promise<ConfigurationHistorySearchResult[]> {
+  ): Promise<ConfigurationHistorySearchResponse> {
     if (!query.applicationId) {
       throw new HttpError(400, 'Select an application to search history.')
     }
@@ -79,54 +85,62 @@ export class ConfigurationHistoryService {
       query.applicationId,
       'read',
     )
-    const configurations = await configurationRepository.findSortedByCreatedAt(
+    const matchingVersions = await this.loadNewestMatchingVersions(
       this.configurationSearchFilter(query),
+      query,
     )
-    if (configurations.length === 0) {
-      return []
+    const truncated = matchingVersions.length > historySearchLimit
+    const page = matchingVersions.slice(0, historySearchLimit)
+    if (page.length === 0) {
+      return { results: [], truncated: false }
     }
 
-    const versions = await configurationVersionRepository.find({
-      configurationId: {
-        $in: configurations.map((configuration) => configuration._id),
-      },
-      ...this.versionDateFilter(query),
-    })
-    const versionsByConfiguration = this.groupVersionsByConfiguration(versions)
-    const matchingConfigurations = configurations
-      .filter((configuration) =>
-        this.configurationMatchesHistorySearch(
-          configuration.key,
-          versionsByConfiguration.get(String(configuration._id)) ?? [],
-          query,
-        ),
-      )
-      .slice(0, historySearchLimit)
+    const configurations = await configurationRepository.findByIds(
+      page.map((entry) => entry.configurationId),
+    )
+    const configurationsById = new Map(
+      configurations.map((configuration) => [
+        String(configuration._id),
+        configuration,
+      ]),
+    )
     const [groupNames, environmentNames] = await Promise.all([
       configurationGroupService.loadGroupNames(query.applicationId),
       this.loadEnvironmentNames(query.applicationId),
     ])
 
-    return matchingConfigurations.map((configuration) => ({
-      id: String(configuration._id),
-      applicationId: String(configuration.applicationId),
-      applicationName: access.application.name,
-      environmentId: String(configuration.environmentId),
-      environmentName:
-        environmentNames.get(String(configuration.environmentId)) ?? '',
-      groupId: String(configuration.groupId),
-      groupName: configurationGroupService.groupNameFor(
-        configuration.groupId,
-        groupNames,
-      ),
-      key: configuration.key,
-      dataType: configuration.dataType,
-      isSecret: configuration.isSecret,
-      status: configuration.status,
-      value: configuration.isSecret ? null : configuration.currentValue,
-      version: configuration.currentVersion,
-      createdAt: configuration.createdAt.toISOString(),
-    }))
+    return {
+      truncated,
+      results: page.flatMap((entry) => {
+        const configuration = configurationsById.get(entry.configurationId)
+        if (!configuration) {
+          return []
+        }
+
+        return [
+          {
+            id: String(configuration._id),
+            applicationId: String(configuration.applicationId),
+            applicationName: access.application.name,
+            environmentId: String(configuration.environmentId),
+            environmentName:
+              environmentNames.get(String(configuration.environmentId)) ?? '',
+            groupId: String(configuration.groupId),
+            groupName: configurationGroupService.groupNameFor(
+              configuration.groupId,
+              groupNames,
+            ),
+            key: configuration.key,
+            dataType: configuration.dataType,
+            isSecret: configuration.isSecret,
+            status: configuration.status,
+            value: configuration.isSecret ? null : entry.value,
+            version: entry.version,
+            createdAt: entry.createdAt.toISOString(),
+          },
+        ]
+      }),
+    }
   }
 
   assertRollbackVersion(version: unknown): number {
@@ -163,77 +177,85 @@ export class ConfigurationHistoryService {
     return filter
   }
 
-  private groupVersionsByConfiguration(
-    versions: Array<{ configurationId: unknown; changeReason: string }>,
-  ): Map<string, string[]> {
-    const versionsByConfiguration = new Map<string, string[]>()
-    for (const version of versions) {
-      const configurationId = String(version.configurationId)
-      const reasons = versionsByConfiguration.get(configurationId) ?? []
-      reasons.push(version.changeReason)
-      versionsByConfiguration.set(configurationId, reasons)
-    }
-    return versionsByConfiguration
-  }
-
-  private configurationMatchesHistorySearch(
-    key: string,
-    changeReasons: string[],
+  private async loadNewestMatchingVersions(
+    configurationFilter: Record<string, unknown>,
     query: ConfigurationHistorySearchQuery,
-  ): boolean {
-    const hasDateFilter = Boolean(query.from || query.to)
-    const matchesText =
-      this.historyMatchesSearch(key, '', query.q) ||
-      changeReasons.some((changeReason) =>
-        this.historyMatchesSearch(key, changeReason, query.q),
+  ): Promise<
+    Array<{
+      configurationId: string
+      version: number
+      value: unknown
+      createdAt: Date
+    }>
+  > {
+    const configurations =
+      await configurationRepository.findKeys(configurationFilter)
+    if (configurations.length === 0) {
+      return []
+    }
+
+    const searchText = query.q?.trim() ?? ''
+    const keyMatchIds = configurations
+      .filter((configuration) =>
+        searchText.length === 0
+          ? true
+          : configuration.key.toLowerCase().includes(searchText.toLowerCase()),
+      )
+      .map((configuration) => configuration._id)
+
+    const versionFilter: Record<string, unknown> = {
+      configurationId: {
+        $in: configurations.map((configuration) => configuration._id),
+      },
+      ...this.versionDateFilter(query),
+    }
+    if (searchText.length > 0) {
+      versionFilter.$or = [
+        { changeReason: this.searchPattern(searchText) },
+        { configurationId: { $in: keyMatchIds } },
+      ]
+    }
+
+    const groupedVersions =
+      await configurationVersionRepository.findNewestMatching(
+        versionFilter,
+        historySearchLimit + 1,
       )
 
-    if (!hasDateFilter) {
-      return matchesText
-    }
-
-    return changeReasons.length > 0 && matchesText
-  }
-
-  private historyMatchesSearch(
-    key: string,
-    changeReason: string,
-    searchText: string | undefined,
-  ): boolean {
-    const normalizedSearch = searchText?.trim().toLowerCase() ?? ''
-    if (normalizedSearch.length === 0) {
-      return true
-    }
-
-    return (
-      key.toLowerCase().includes(normalizedSearch) ||
-      changeReason.toLowerCase().includes(normalizedSearch)
-    )
+    return groupedVersions.map((entry) => ({
+      configurationId: String(entry._id),
+      version: entry.version,
+      value: entry.value,
+      createdAt: entry.createdAt,
+    }))
   }
 
   private versionDateFilter(query: ConfigurationHistorySearchQuery) {
     const createdAt: { $gte?: Date; $lte?: Date } = {}
     if (query.from) {
-      createdAt.$gte = this.parseSearchDate(query.from, 'start')
+      createdAt.$gte = this.parseSearchDate(query.from)
     }
     if (query.to) {
-      createdAt.$lte = this.parseSearchDate(query.to, 'end')
+      createdAt.$lte = this.parseSearchDate(query.to)
     }
 
     return Object.keys(createdAt).length > 0 ? { createdAt } : {}
   }
 
-  private parseSearchDate(value: string, boundary: 'start' | 'end'): Date {
+  private parseSearchDate(value: string): Date {
     const parsed = new Date(value)
     if (Number.isNaN(parsed.getTime())) {
       throw new HttpError(400, 'Enter a valid history date.')
     }
 
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value) && boundary === 'end') {
-      parsed.setUTCHours(23, 59, 59, 999)
-    }
-
     return parsed
+  }
+
+  private searchPattern(searchText: string) {
+    return {
+      $regex: searchText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+      $options: 'i',
+    }
   }
 
   private async loadEnvironmentNames(
@@ -271,7 +293,7 @@ export function listConfigurationVersionsForUser(
 export function searchConfigurationHistoryForUser(
   user: PublicUser,
   query: ConfigurationHistorySearchQuery,
-): Promise<ConfigurationHistorySearchResult[]> {
+): Promise<ConfigurationHistorySearchResponse> {
   return configurationHistoryService.searchConfigurationHistoryForUser(
     user,
     query,

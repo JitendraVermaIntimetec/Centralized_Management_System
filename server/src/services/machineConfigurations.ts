@@ -66,11 +66,7 @@ export class MachineConfigurationService {
         String(application._id),
         environment.name,
       )
-    const ownRevision = environment.configurationRevision ?? 0
-    const sharedRevision = sharedSnapshots.reduce(
-      (highest, snapshot) => Math.max(highest, snapshot.revision),
-      ownRevision,
-    )
+    const revision = environment.configurationRevision ?? 0
 
     return {
       application: application.appCode,
@@ -81,7 +77,7 @@ export class MachineConfigurationService {
           name: group.name,
         })),
         this.revealMachineConfigurations(configurations),
-        sharedRevision,
+        revision,
       ),
       shared: sharedSnapshots.map((snapshot) => {
         const presented = this.presentMachineConfigurations(

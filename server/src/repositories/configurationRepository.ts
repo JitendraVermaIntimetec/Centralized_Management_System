@@ -24,6 +24,14 @@ export class ConfigurationRepository {
     return Configuration.find(filter).sort({ createdAt: 1 })
   }
 
+  findKeys(filter: Record<string, unknown>) {
+    return Configuration.find(filter).select('_id key')
+  }
+
+  findByIds(configurationIds: string[]) {
+    return Configuration.find({ _id: { $in: configurationIds } })
+  }
+
   findActiveForMachineRead(input: {
     applicationId: DocumentId
     environmentId: DocumentId

@@ -1,10 +1,11 @@
 import { HttpError } from '../http/errors.js'
 import { findApplicationOrThrow } from '../http/applicationLookup.js'
 import { isDuplicateKeyError, isObjectId } from '../http/objectId.js'
-import type {
-  ConfigurationShareGrantDocument,
-  PublicShareGrant,
-  ShareGrantStatus,
+import {
+  grantScopeKey,
+  type ConfigurationShareGrantDocument,
+  type PublicShareGrant,
+  type ShareGrantStatus,
 } from '../models/configurationShareGrant.js'
 import type { PublicUser } from '../models/user.js'
 import { applicationRepository } from '../repositories/applicationRepository.js'
@@ -14,6 +15,7 @@ import { environmentRepository } from '../repositories/environmentRepository.js'
 import { shareGrantRepository } from '../repositories/shareGrantRepository.js'
 import { applicationAccessService } from './applicationAccess.js'
 import { configurationGroupService } from './configurationGroups.js'
+import { environmentRevisionService } from './environmentRevision.js'
 
 export type ShareTarget = {
   id: string
@@ -69,6 +71,7 @@ export class ConfigurationShareGrantService {
       sourceApplicationId,
       'read',
     )
+    await this.ensureShareGrantScopeKeys()
     const grants =
       await shareGrantRepository.findBySourceApplication(sourceApplicationId)
 
@@ -85,6 +88,7 @@ export class ConfigurationShareGrantService {
       sourceApplicationId,
       'write',
     )
+    await this.ensureShareGrantScopeKeys()
     const environment = await this.findSourceEnvironment(
       sourceApplicationId,
       input.environmentId,
@@ -112,9 +116,13 @@ export class ConfigurationShareGrantService {
         environmentId: environment._id,
         groupId: scope.groupId,
         configurationIds: scope.configurationIds,
+        scopeKey: grantScopeKey(scope.groupId, scope.configurationIds),
         grantedBy: user.id,
         status: 'active',
       })
+      await environmentRevisionService.bumpTargetEnvironmentRevisionForGrant(
+        grant,
+      )
       return this.presentShareGrant(grant)
     } catch (error) {
       if (isDuplicateKeyError(error)) {
@@ -135,12 +143,43 @@ export class ConfigurationShareGrantService {
       sourceApplicationId,
       'write',
     )
+    await this.ensureShareGrantScopeKeys()
     const grant = await this.findGrantOrThrow(sourceApplicationId, grantId)
-    if (grant.status !== status) {
-      grant.status = status
-      await grant.save()
+    if (grant.status === status) {
+      return this.presentShareGrant(grant)
     }
 
+    if (status === 'active') {
+      await this.findTargetApplication(
+        sourceApplicationId,
+        String(grant.targetApplicationId),
+      )
+      await this.assertGrantIsNew(
+        sourceApplicationId,
+        String(grant.targetApplicationId),
+        String(grant.environmentId),
+        {
+          groupId: grant.groupId ? String(grant.groupId) : null,
+          configurationIds: grant.configurationIds
+            .map((id) => String(id))
+            .sort(),
+        },
+        String(grant._id),
+      )
+    }
+
+    grant.status = status
+    grant.scopeKey = grantScopeKey(grant.groupId, grant.configurationIds)
+    try {
+      await grant.save()
+    } catch (error) {
+      if (isDuplicateKeyError(error)) {
+        throw new HttpError(409, 'This share grant already exists.')
+      }
+      throw error
+    }
+
+    await environmentRevisionService.bumpTargetEnvironmentRevisionForGrant(grant)
     return this.presentShareGrant(grant)
   }
 
@@ -228,6 +267,13 @@ export class ConfigurationShareGrantService {
       await configurationGroupRepository.findActiveByApplication(
         sourceApplication._id,
       )
+    if (
+      grant.groupId &&
+      !activeGroups.some((group) => String(group._id) === String(grant.groupId))
+    ) {
+      return null
+    }
+
     const activeGroupIds = activeGroups.map((group) => group._id)
     const configurations = await configurationRepository.find({
       applicationId: sourceApplication._id,
@@ -259,7 +305,7 @@ export class ConfigurationShareGrantService {
 
   private grantConfigurationFilter(grant: ConfigurationShareGrantDocument) {
     if (grant.groupId) {
-      return { groupId: grant.groupId }
+      return { groupId: grant.groupId, isSecret: false }
     }
 
     return { _id: { $in: grant.configurationIds } }
@@ -280,14 +326,17 @@ export class ConfigurationShareGrantService {
     targetApplicationId: string,
     environmentId: string,
     scope: { groupId: string | null; configurationIds: string[] },
+    excludeGrantId?: string,
   ): Promise<void> {
     const existingGrants = await shareGrantRepository.findActiveForScope(
       sourceApplicationId,
       targetApplicationId,
       environmentId,
     )
-    const existing = existingGrants.find((grant) =>
-      this.grantMatchesScope(grant, scope),
+    const existing = existingGrants.find(
+      (grant) =>
+        String(grant._id) !== excludeGrantId &&
+        this.grantMatchesScope(grant, scope),
     )
     if (existing) {
       throw new HttpError(409, 'This share grant already exists.')
@@ -470,6 +519,16 @@ export class ConfigurationShareGrantService {
     }
 
     return grant
+  }
+
+  private async ensureShareGrantScopeKeys(): Promise<void> {
+    const grants = await shareGrantRepository.findMissingScopeKeys()
+    for (const grant of grants) {
+      grant.scopeKey = grantScopeKey(grant.groupId, grant.configurationIds)
+      await grant.save()
+    }
+
+    await shareGrantRepository.syncIndexes()
   }
 }
 

@@ -38,12 +38,12 @@ configurationsRouter.use(requireDatabase, requireAuth)
 
 configurationsRouter.get('/history', async (request, response, next) => {
   try {
-    const results = await configurationHistoryService.searchConfigurationHistoryForUser(
+    const search = await configurationHistoryService.searchConfigurationHistoryForUser(
       requireUser(request.user),
       searchConfigurationHistorySchema.parse(request.query),
     )
 
-    response.json({ results })
+    response.json(search)
   } catch (error) {
     next(error)
   }
