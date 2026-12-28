@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom'
 import { RequireAuth } from './auth/RequireAuth'
 import { PortalShell } from './layout/PortalShell'
+import { ApplicationDetailPage } from './pages/ApplicationDetailPage'
 import { ApplicationsPage } from './pages/ApplicationsPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
@@ -17,6 +18,10 @@ export default function App() {
         <Route element={<PortalShell />}>
           <Route path="/" element={<DashboardPage />} />
           <Route path="/applications" element={<ApplicationsPage />} />
+          <Route
+            path="/applications/:applicationId"
+            element={<ApplicationDetailPage />}
+          />
           <Route path="/users" element={<UsersPage />} />
           <Route
             path="/configurations"
