@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "nodemon --watch src --ext ts --exec tsx src/index.ts",
-    "test": "tsx --test tests/configurationValue.test.ts tests/configurationPresentation.test.ts tests/machineConfigurationAccess.test.ts tests/configurationServices.test.ts tests/configurationSharing.test.ts tests/auditEvents.test.ts tests/sampleApplications.test.ts"
+    "test": "tsx --test tests/configurationValue.test.ts tests/configurationPresentation.test.ts tests/machineConfigurationAccess.test.ts tests/configurationServices.test.ts tests/configurationSharing.test.ts tests/auditEvents.test.ts tests/sampleApplications.test.ts tests/passwordReset.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -19,6 +19,7 @@
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
+    "nodemailer": "^11.4.1",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"
   },
@@ -29,6 +30,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/swagger-ui-express": "^4.1.8",
     "nodemon": "^3.1.14",
     "tsx": "^4.23.16",

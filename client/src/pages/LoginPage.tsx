@@ -89,6 +89,9 @@ export function LoginPage() {
             {isSubmitting ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+        <p className="auth-switch">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </p>
         {signupOpen ? (
           <p className="auth-switch">
             First time here? <Link to="/signup">Create the Super Admin account</Link>

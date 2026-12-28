@@ -9,7 +9,9 @@ import { ConfigurationHistoryPage } from './pages/ConfigurationHistoryPage'
 import { ConfigurationHistorySearchPage } from './pages/ConfigurationHistorySearchPage'
 import { ConfigurationsPage } from './pages/ConfigurationsPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { LoginPage } from './pages/LoginPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SignupPage } from './pages/SignupPage'
 import { UsersPage } from './pages/UsersPage'
 
@@ -18,6 +20,8 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<PortalShell />}>
           <Route path="/" element={<DashboardPage />} />

@@ -39,7 +39,13 @@ npm run dev
 
 `npm start` in `server` uses nodemon and restarts when files under `server/src` change.
 
-The API stays available when MongoDB is down. The health response then reports `database: "disconnected"`. Signup and login need MongoDB.
+The API stays available when MongoDB is down. The health response then reports `database: "disconnected"`. Signup, login, and password reset need MongoDB.
+
+## Password reset
+
+Use **Forgot password?** on the sign-in page. CMS emails a one-time reset link. In development, `MAIL_TRANSPORT=console` prints that email in the API terminal. Set `MAIL_TRANSPORT=smtp` and the SMTP values in `.env` to send real mail.
+
+For Gmail, turn on 2-Step Verification, create an App Password, and set `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_SECURE=false`, and the same Gmail address in `SMTP_USER` and `MAIL_FROM`. Use the App Password as `SMTP_PASS`.
 
 On Windows PowerShell, copy the example env file with:
 

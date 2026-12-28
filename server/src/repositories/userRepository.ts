@@ -32,6 +32,10 @@ export class UserRepository {
   }) {
     return User.create(input)
   }
+
+  updatePasswordHash(userId: string, passwordHash: string) {
+    return User.findByIdAndUpdate(userId, { passwordHash })
+  }
 }
 
 export const userRepository = new UserRepository()
