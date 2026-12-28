@@ -13,15 +13,22 @@ import {
 } from '../../api/configurations'
 import { readApiError } from '../../api/client'
 
-export function useConfigurationScope() {
+export function useConfigurationScope(initialScope?: {
+  applicationId: string
+  environmentId: string
+}) {
   const [applications, setApplications] = useState<RegisteredApplication[]>([])
   const [environments, setEnvironments] = useState<ApplicationEnvironment[]>([])
   const [groups, setGroups] = useState<ConfigurationGroup[]>([])
   const [configurations, setConfigurations] = useState<ManagedConfiguration[]>(
     [],
   )
-  const [applicationId, setApplicationId] = useState('')
-  const [environmentId, setEnvironmentId] = useState('')
+  const [applicationId, setApplicationId] = useState(
+    initialScope?.applicationId ?? '',
+  )
+  const [environmentId, setEnvironmentId] = useState(
+    initialScope?.environmentId ?? '',
+  )
   const [canWrite, setCanWrite] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [isLoading, setIsLoading] = useState(true)

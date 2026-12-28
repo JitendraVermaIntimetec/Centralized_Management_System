@@ -5,11 +5,19 @@ import { Application } from '../models/application.js'
 import { Configuration } from '../models/configuration.js'
 import { ConfigurationGroup } from '../models/configurationGroup.js'
 import { Environment } from '../models/environment.js'
+import { loadSharedMachineConfigurations } from './configurationShareGrants.js'
 
 export type MachineConfigurationSnapshot = {
   application: string
   environment: string
   version: number
+  configurations: Record<string, unknown>
+  groups: Record<string, Record<string, unknown>>
+  shared: SharedMachineSnapshot[]
+}
+
+export type SharedMachineSnapshot = {
+  application: string
   configurations: Record<string, unknown>
   groups: Record<string, Record<string, unknown>>
 }
@@ -51,6 +59,11 @@ export async function retrieveMachineConfigurations(
     groupId: { $in: activeGroups.map((group) => group._id) },
     status: 'active',
   }).sort({ key: 1 })
+  const sharedSnapshots = await loadSharedMachineConfigurations(
+    String(application._id),
+    environment.name,
+  )
+  const revision = environment.configurationRevision ?? 0
 
   return {
     application: application.appCode,
@@ -60,18 +73,48 @@ export async function retrieveMachineConfigurations(
         id: String(group._id),
         name: group.name,
       })),
-      configurations.map((configuration) => ({
-        key: configuration.key,
-        groupId: String(configuration.groupId),
-        dataType: configuration.dataType,
-        currentValue: revealConfigurationValue(
-          configuration.dataType,
-          configuration.currentValue,
-        ),
-      })),
-      environment.configurationRevision ?? 0,
+      revealMachineConfigurations(configurations),
+      revision,
     ),
+    shared: sharedSnapshots.map((snapshot) => {
+      const presented = presentMachineConfigurations(
+        snapshot.groups,
+        snapshot.configurations.map((configuration) => ({
+          ...configuration,
+          currentValue: revealConfigurationValue(
+            configuration.dataType,
+            configuration.currentValue,
+          ),
+        })),
+        snapshot.revision,
+      )
+
+      return {
+        application: snapshot.application,
+        configurations: presented.configurations,
+        groups: presented.groups,
+      }
+    }),
   }
+}
+
+function revealMachineConfigurations(
+  configurations: Array<{
+    key: string
+    groupId: unknown
+    dataType: string
+    currentValue: unknown
+  }>,
+): MachineConfigurationRecord[] {
+  return configurations.map((configuration) => ({
+    key: configuration.key,
+    groupId: String(configuration.groupId),
+    dataType: configuration.dataType,
+    currentValue: revealConfigurationValue(
+      configuration.dataType,
+      configuration.currentValue,
+    ),
+  }))
 }
 
 export function assertCredentialCanReadApplication(

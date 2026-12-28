@@ -82,8 +82,127 @@ nav {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.nav-group {
+  display: grid;
+  gap: 4px;
+}
+
+.nav-dropdown {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nav-dropdown-arrow {
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  flex-shrink: 0;
+}
+
+.nav-dropdown-arrow.open {
+  transform: rotate(45deg);
+}
+
+.nav-submenu {
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+}
+
 main {
   padding: 36px 40px 56px;
+  min-width: 0;
+}
+
+.history-page {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.history-header {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.history-toolbar {
+  display: grid;
+  grid-template-columns:
+    minmax(110px, 1fr)
+    minmax(170px, 1.6fr)
+    minmax(140px, 1.2fr)
+    minmax(110px, 0.95fr)
+    minmax(128px, 1.1fr)
+    minmax(128px, 1.1fr)
+    auto;
+  gap: 10px;
+  align-items: end;
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.history-toolbar label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.history-toolbar input,
+.history-toolbar select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: inherit;
+  background: #ffffff;
+}
+
+.history-toolbar button {
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 16px;
+  cursor: pointer;
+  font: inherit;
+  background: var(--accent);
+  color: #ffffff;
+  height: 42px;
+  white-space: nowrap;
+}
+
+.history-toolbar button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.history-results {
+  min-height: 240px;
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .history-toolbar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .history-toolbar button {
+    justify-self: start;
+  }
 }
 
 .page {
@@ -461,6 +580,19 @@ code {
   gap: 8px;
 }
 
+td button,
+td a {
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  font: inherit;
+  background: var(--accent);
+  color: #ffffff;
+  text-decoration: none;
+  display: inline-block;
+}
+
 .page a {
   color: var(--accent);
   font-weight: 600;
@@ -487,6 +619,15 @@ code {
   .card-grid,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .history-toolbar {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .history-toolbar button {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 
   h1 {
