@@ -5,6 +5,7 @@ import helmet from 'helmet'
 import { env } from './config/env.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { applicationsRouter } from './routes/applications.js'
+import { auditEventsRouter } from './routes/auditEvents.js'
 import { authRouter } from './routes/auth.js'
 import { healthRouter } from './routes/health.js'
 import { configurationsRouter } from './routes/configurations.js'
@@ -28,6 +29,7 @@ app.use('/api/v1/auth', authRouter)
 app.use('/api/v1/applications', machineConfigurationsRouter)
 app.use('/api/v1/applications', applicationsRouter)
 app.use('/api/v1/configurations', configurationsRouter)
+app.use('/api/v1/audit-events', auditEventsRouter)
 app.use('/api/v1/users', usersRouter)
 app.use('/api/v1/integration', integrationRouter)
 app.use(errorHandler)

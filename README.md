@@ -64,6 +64,14 @@ server/   Express API
 
 Installed server libraries ready for the next phases: `jsonwebtoken`, `bcryptjs`, `zod`, `cookie-parser`, `express-rate-limit`, `swagger-ui-express`, and `mongoose`.
 
+## Audit events
+
+Applications submit events to `POST /api/v1/audit-events` with an API credential that has the `audit:write` scope.
+
+- String fields have maximum lengths. `changes` must use `{ field: { before, after } }` and stay within 50 fields and 16 KB.
+- Field names that look like passwords, tokens, cookies, or keys are rejected. Secret values written into `summary` or change values are not scanned.
+- The ingest route is rate limited. CSV export asks you to narrow the filters when more than 1000 events match.
+
 ## Delivery phases
 
 1. Foundation: authentication, roles, and this portal shell
