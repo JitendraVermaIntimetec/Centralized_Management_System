@@ -11,10 +11,11 @@ export type PublicEnvironment = {
   createdAt: string
 }
 
-type EnvironmentDocument = mongoose.Document & {
+export type EnvironmentDocument = mongoose.Document & {
   applicationId: mongoose.Types.ObjectId
   name: string
   status: EnvironmentStatus
+  configurationRevision: number
   createdAt: Date
 }
 
@@ -32,6 +33,7 @@ const environmentSchema = new mongoose.Schema<EnvironmentDocument>(
       required: true,
       default: 'active',
     },
+    configurationRevision: { type: Number, required: true, default: 0 },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 )
