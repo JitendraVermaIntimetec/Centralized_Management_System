@@ -111,8 +111,10 @@ export function ConfigurationShareForm({
     <section className="panel">
       <h2>Shared access</h2>
       <p className="lede">
-        Grant another application access to selected keys in this environment.
-        Matching key names do not share values on their own.
+        Grant another application access to this environment. A group grant
+        shares non-secret keys in that group, including keys added later.
+        Share a secret key by selecting it explicitly. Matching key names do
+        not share values on their own.
       </p>
       {errorMessage ? <p className="form-error">{errorMessage}</p> : null}
 
@@ -207,7 +209,7 @@ export function ConfigurationShareForm({
                   <td>{grant.environmentName}</td>
                   <td>
                     {grant.groupName
-                      ? `Group ${grant.groupName}`
+                      ? `Group ${grant.groupName} (non-secret keys)`
                       : `${grant.configurationIds.length} key(s)`}
                   </td>
                   <td>{grant.status}</td>

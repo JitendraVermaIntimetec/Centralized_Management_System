@@ -69,6 +69,29 @@ export class EnvironmentRepository {
       { $inc: { configurationRevision: 1 } },
     )
   }
+
+  async bumpRevisionsForApplicationsNamed(
+    applicationIds: string[],
+    name: string,
+  ) {
+    await Environment.updateMany(
+      {
+        applicationId: { $in: applicationIds },
+        name,
+      },
+      { $inc: { configurationRevision: 1 } },
+    )
+  }
+
+  async bumpRevisionForApplicationNamed(applicationId: string, name: string) {
+    await Environment.updateOne(
+      {
+        applicationId,
+        name,
+      },
+      { $inc: { configurationRevision: 1 } },
+    )
+  }
 }
 
 export const environmentRepository = new EnvironmentRepository()

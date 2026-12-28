@@ -15,6 +15,24 @@ export class ShareGrantRepository {
     })
   }
 
+  findActiveTargetIds(sourceApplicationId: string, sourceEnvironmentId: string) {
+    return ConfigurationShareGrant.find({
+      sourceApplicationId,
+      environmentId: sourceEnvironmentId,
+      status: 'active',
+    }).select('targetApplicationId')
+  }
+
+  findMissingScopeKeys() {
+    return ConfigurationShareGrant.find({
+      $or: [{ scopeKey: { $exists: false } }, { scopeKey: '' }],
+    })
+  }
+
+  syncIndexes() {
+    return ConfigurationShareGrant.syncIndexes()
+  }
+
   findActiveForScope(
     sourceApplicationId: string,
     targetApplicationId: string,
@@ -41,6 +59,7 @@ export class ShareGrantRepository {
     environmentId: DocumentId
     groupId: string | null
     configurationIds: string[]
+    scopeKey: string
     grantedBy: string
     status: 'active'
   }) {
